@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './ui/card';
@@ -81,13 +82,8 @@ const DiaryDownloader: React.FC<DiaryDownloaderProps> = ({ className }) => {
       <CardHeader className="space-y-1">
         <div className="flex items-center justify-between">
           <CardTitle className="text-xl">下载日记</CardTitle>
-          <Button 
-            size="sm" 
-            variant="outline" 
-            onClick={() => window.location.href = '/'} 
-            className="gap-1"
-          >
-            返回首页
+          <Button asChild size="sm" variant="outline" className="gap-1">
+            <Link href="/">返回首页</Link>
           </Button>
         </div>
         <CardDescription>选择日期范围，将日记导出为CSV文件</CardDescription>

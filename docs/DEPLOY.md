@@ -74,20 +74,23 @@ pnpm install
 pnpm dev
 pnpm build
 pnpm lint
+pnpm test
 pnpm start
 pnpm cf:build
 pnpm cf-typegen
 pnpm preview
 pnpm run deploy
 pnpm exec wrangler deploy --dry-run
+pnpm test:modelscope-route
 ```
 
-- `pnpm build`: `next build`; validates Next.js but does not create a deployable Worker bundle.
+- `pnpm build`: the package `prebuild` lifecycle first runs `pnpm cf-typegen`, then `next build` generates and validates `.next/`; it does not create a deployable OpenNext Worker bundle.
 - `pnpm cf:build`: produces `.open-next/` through `opennextjs-cloudflare build`.
 - `pnpm preview`: builds and starts the OpenNext Cloudflare preview.
 - `pnpm run deploy`: its `predeploy` lifecycle builds the OpenNext artifact, then the repository wrapper runs Wrangler with `OPEN_NEXT_DEPLOY=true`. Use `pnpm run` explicitly because `pnpm deploy` invokes pnpm's built-in command instead of this package script.
 - `pnpm cf-typegen`: generates ignored `cloudflare-env.d.ts`.
 - `pnpm lint`: runs ESLint 9 with the Next.js Core Web Vitals and TypeScript flat configuration.
+- `pnpm test:modelscope-route`: optional live local integration check against an already running `pnpm dev`. The script accepts only `localhost`/`127.0.0.1`, authenticates through `/api/auth`, calls `/api/translate`, and never reads or prints the provider token. It consumes one interactive rate-limit slot and one ModelScope daily-budget slot.
 
 ## Environment variables
 
@@ -114,7 +117,7 @@ Rules:
 - `next.config.mjs` does not call `initOpenNextCloudflareForDev()`. Local development does not consume Cloudflare runtime bindings; OpenNext supplies the declared bindings only in the built/deployed Worker.
 - `lib/runtimeEnv.ts` checks `process.env` first outside production and returns immediately when `.env.local` supplied the value. Only a missing local value may call `getCloudflareContext({ async: true })`; production checks Cloudflare bindings first and uses `process.env` only as fallback. Do not reverse this order: session verification reads both `SESSION_SECRET` and `SESSION_VERSION`, so binding-first local lookup causes unnecessary remote proxy connections per request.
 - `cloudflare-env.d.ts` remains generated and ignored rather than hand-maintained. The package `prebuild` lifecycle runs the existing `pnpm cf-typegen` command before `next build`, so local builds, OpenNext, and clean Workers Builds all derive `CloudflareEnv` from the checked-in Wrangler configuration before TypeScript runs.
-- Actual deployment uses `scripts/deploy-worker.mjs` rather than `opennextjs-cloudflare deploy`. Workers Builds runs `pnpm run cf:build` once, then calls the wrapper directly so the deploy stage reuses the generated `.open-next` artifact instead of invoking the package `predeploy` lifecycle and rebuilding it. OpenNext 1.20.1 loads the entire Wrangler environment through `getPlatformProxy()` before its cache-population step, which connects the Workers AI binding to the Access-protected `workers.dev` hostname and fails in non-interactive builds. This project uses the default OpenNext configuration and has no remote R2/KV/DO cache binding, so the wrapper safely deploys the generated Worker/assets with Wrangler while setting `OPEN_NEXT_DEPLOY=true` to prevent Wrangler from delegating back to OpenNext.
+- Actual deployment uses `scripts/deploy-worker.mjs` rather than `opennextjs-cloudflare deploy`. Workers Builds runs `pnpm run cf:build` once, then calls the wrapper directly so the deploy stage reuses the generated `.open-next` artifact instead of invoking the package `predeploy` lifecycle and rebuilding it. The current OpenNext 1.20.6 command still loads the entire Wrangler environment through `getPlatformProxy()` before its cache-population step, which connects the Workers AI binding to the Access-protected `workers.dev` hostname and fails in non-interactive builds. This project uses the default OpenNext configuration and has no remote R2/KV/DO cache binding, so the wrapper safely deploys the generated Worker/assets with Wrangler while setting `OPEN_NEXT_DEPLOY=true` to prevent Wrangler from delegating back to OpenNext.
 - Use ignored `.dev.vars` for local workerd preview runtime values; `.env.local` supplies local Next.js runtime values but is not a substitute for Worker runtime bindings.
 - Configure `MODELSCOPE_CHAT_MODEL` as a deployed Worker runtime **Variable** and ModelScope/password credentials as runtime **Secrets**. Use English commas and list models in attempt order; changing the deployed order is a runtime-variable operation after this source feature is deployed.
 - ModelScope analysis, translation, and factual-answer generation share a Supabase-backed limit of 180 upstream HTTP attempts per Beijing calendar day. Every attempted model reserves one slot immediately before its HTTP request; quota denial/unavailability stops fallback. The retry allowlist is network/timeout, HTTP 404/408/410/425/429/5xx, explicit model-level codes (`MODEL_NOT_FOUND`, `MODEL_UNAVAILABLE`, `MODEL_OVERLOADED`, `MODEL_NOT_SUPPORTED`, `MODEL_ACCESS_DENIED`), unreadable or malformed response bodies at the ModelScope SDK boundary, missing/blank completion content, invalid analysis output, and invalid factual-answer JSON/citations. HTTP 401 and ambiguous request-contract statuses such as 400/403/405/409/415/422 are terminal unless a listed model-level code is present. Configuration/quota failures, local `HttpError`, database failures, and unknown program errors never advance. Safe per-model logs include the model, outcome, and elapsed milliseconds but no prompt, diary evidence, provider response text, or credential. Zero-candidate answers, local document Embedding, and Workers-AI-only knowledge search do not consume this counter.
@@ -244,6 +247,8 @@ The deployed Worker uses the configured `AI` binding for Qwen3 query Embedding a
 - Build and runtime variable scopes are separate; current application secrets and Supabase server configuration are runtime-only.
 - TypeScript build errors are enforced by `next.config.mjs`/Next.js.
 - `pnpm lint` is a required local/CI gate and currently passes without warnings.
+- `package.json` uses exact, vulnerable-version-scoped `pnpm.overrides` for patched transitive releases in the Next.js/OpenNext/ESLint toolchain. Keep an override only while the resolved dependency graph still contains its vulnerable source version; after upgrades, rerun the full test/build gates and `pnpm audit` before removing or changing it.
+- The latest compatible OpenNext dependency graph still brings in deprecated `glob@9.3.5` through its AWS/minifier chain and `node-domexception@1.0.0` through the Cloudflare SDK/form-data chain. They are upstream install warnings rather than current audit findings; do not apply unverified cross-major overrides merely to hide them.
 - Wrangler/API credentials may read project state but lack Workers Builds write permission.
 - Custom-domain state is not versioned with the repository even though its current target was verified.
 - Workers Builds values and Worker runtime secrets are separate; changing one scope does not update the other.

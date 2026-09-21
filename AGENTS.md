@@ -12,7 +12,7 @@ The active product is the on-demand private diary recall assistant described in 
 
 ## Tech stack
 
-- Next.js 16 App Router, React 18, strict TypeScript, Tailwind CSS 4
+- Next.js 16 App Router, React 19, strict TypeScript, Tailwind CSS 4
 - pnpm 10.20.0 and Node.js 22+
 - Supabase PostgreSQL and Storage
 - ModelScope OpenAI-compatible API with an ordered server runtime model list; local Qwen3-Embedding-0.6B FastAPI service
@@ -32,7 +32,7 @@ The active product is the on-demand private diary recall assistant described in 
 - `components/`: business and UI components, including the administrator knowledge-base view.
 - `hooks/`: authentication state and health-condition hooks.
 - `lib/`: Supabase access, business APIs, media, environment lookup, AI, and utilities.
-- `public/`: static placeholder assets.
+- `public/`: static assets, including the currently referenced generic placeholder.
 - `test_extra/`: partial SQL helpers, experiments, and UI automation; not a complete migration/test suite.
 - `docs/`: detailed database/storage and deployment documentation.
 - `next.config.mjs`, `open-next.config.ts`, `wrangler.jsonc`: deployment configuration.
@@ -94,12 +94,16 @@ pnpm install
 pnpm dev
 pnpm build
 pnpm lint
+pnpm test
 pnpm start
 pnpm cf:build
 pnpm cf-typegen
 pnpm preview
 pnpm run deploy
+pnpm test:modelscope-route
 ```
+
+`pnpm test:modelscope-route` is an optional live local integration check. It accepts only `localhost`/`127.0.0.1`, authenticates through `/api/auth`, calls `/api/translate`, and never reads or prints the ModelScope token. It consumes one interactive rate-limit slot and one ModelScope daily-budget slot, so do not treat it as part of the routine offline test suite.
 
 ## Important conventions
 
@@ -123,6 +127,7 @@ pnpm run deploy
 - `lib/runtimeEnv.ts` must keep non-production `process.env` lookup ahead of `getCloudflareContext()`. Local `.env.local` values cover sessions, Supabase, and ModelScope without opening remote binding connections; missing local values may fall back to Cloudflare context, while production keeps bindings authoritative. Reversing this order adds one remote proxy attempt per environment-variable read and made ordinary local API requests wait several seconds.
 - `cloudflare-env.d.ts` is generated and ignored. The `prebuild` lifecycle runs `pnpm cf-typegen` so clean clones derive `CloudflareEnv`, including the Workers AI binding, from `wrangler.jsonc` before any Next.js type check.
 - Deployment uses `scripts/deploy-worker.mjs`, which sets Wrangler's `OPEN_NEXT_DEPLOY` guard and deploys the already-built OpenNext artifact directly. Do not restore `opennextjs-cloudflare deploy`: its environment-loading platform proxy connects to the remote AI binding and fails in non-interactive builds when `workers.dev` is protected by Cloudflare Access. The project has no OpenNext remote cache binding that requires its cache-population step.
+- `pnpm audit` is currently clean because `package.json` pins narrowly scoped patched transitive versions for the Next.js/OpenNext/ESLint toolchain. Keep those overrides exact and revalidate them after dependency upgrades. The latest OpenNext chain still pins deprecated `glob@9.3.5` and `node-domexception@1.0.0`; do not force incompatible major-version overrides merely to silence install warnings.
 - The 2026-07-20 quota rollout snapshot had 195 completed, 344 pending, 56 failed, and no processing knowledge jobs. A quota-stopped sync returned the claimed source to pending without increasing failed or processing counts. Continue any administrator backfill from the local development server in monitored batches rather than as an unobserved bulk operation.
 - The retained direct anon message read relies on column grants plus RLS; UI roles are not authorization.
 - Public unoptimized images can affect bandwidth/performance.
@@ -179,3 +184,13 @@ When one change affects several categories, update every applicable document. Do
 - Do not record chat history, temporary debugging output, abandoned approaches, or one-time operations.
 - Do not mechanically append notes after every conversation; edit, merge, replace, or remove obsolete content first.
 - Keep headings and formatting consistent with the existing English section structure.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

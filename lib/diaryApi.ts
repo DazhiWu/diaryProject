@@ -149,11 +149,6 @@ function convertToSupabase(entry: Partial<DiaryEntry>): Partial<SupabaseDiaryEnt
   return result;
 }
 
-export async function fetchDiaryEntriesByRange(startDate: Date, endDate: Date): Promise<DiaryEntry[]> {
-  const result = await requestDiaryApi<{ entries: DiaryApiRow[] }>(`/api/diaries?page=1&pageSize=50&start=${encodeURIComponent(dateKey(startDate))}&end=${encodeURIComponent(dateKey(endDate))}`)
-  return result.entries.map(convertFromSupabase)
-}
-
 // 获取日历视图所需的关键字段（包含subtitle以支持标题检测）
 export async function fetchCalendarEntries(): Promise<{id: number; date: Date; subtitle?: string | null}[]> {
   const entries = await requestDiaryApi<Array<{ id: number; date: string; subtitle?: string | null }>>('/api/diaries/calendar')
@@ -226,33 +221,4 @@ export async function uploadDiaryImages(files: File[], diaryId: number): Promise
     console.error('上传日记图片失败:', error)
     throw error
   }
-}
-
-// AI分析结果类型
-export type AIDiaryAnalysis = {
-  id: number
-  diary_id: number
-  summary: string
-  emotion: string
-  created_at: Date
-}
-
-export type SupabaseAIDiaryAnalysis = {
-  id: number
-  diary_id: number
-  summary: string
-  emotion: string
-  created_at: string
-}
-
-/**
- * 获取指定日记的AI分析结果
- * @param diaryId 日记ID
- */
-export async function getAIAnalysisForDiary(diaryId: number): Promise<AIDiaryAnalysis | null> {
-  const response = await fetch(`/api/diaries/${diaryId}/analysis`)
-  if (response.status === 404) return null
-  if (!response.ok) throw new Error('Analysis request failed')
-  const data = await response.json() as SupabaseAIDiaryAnalysis | null
-  return data ? { ...data, created_at: new Date(data.created_at) } : null
 }

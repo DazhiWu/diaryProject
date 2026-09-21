@@ -40,7 +40,7 @@
 
 ## 技术栈
 
-- Next.js 16 App Router、React 18、严格 TypeScript
+- Next.js 16 App Router、React 19、严格 TypeScript
 - Tailwind CSS 4、Radix UI、Lucide React
 - Supabase PostgreSQL 和 Storage
 - ModelScope OpenAI-compatible API 与服务端配置的有序对话模型列表
@@ -93,13 +93,16 @@ pnpm dev
 ```bash
 pnpm build
 pnpm lint
+pnpm test
 pnpm cf:build
 ```
 
-- `pnpm build` 只生成并验证 Next.js 构建，不生成 Worker 部署产物。
+- `pnpm build` 先通过 `prebuild` 运行 `pnpm cf-typegen` 生成忽略提交的 `cloudflare-env.d.ts`，再生成并验证 `.next/`；它不生成可部署的 OpenNext Worker。
 - `pnpm cf:build` 生成 `.open-next/worker.js` 和 `.open-next/assets`。
 - `next.config.mjs` 不再忽略 TypeScript build errors；构建会执行类型验证。
 - `pnpm lint` 使用 ESLint 9、Next.js Core Web Vitals 和 TypeScript flat config；当前检查通过且无警告。
+
+如需验证 ModelScope 的完整应用调用链，先运行本地 `pnpm dev`，再执行 `pnpm test:modelscope-route`。该脚本只允许连接 `localhost`/`127.0.0.1`，通过正式认证和 `/api/translate` 路由发起固定测试文本，不读取或输出 Token；它仍会消耗一次交互限流和一次 ModelScope 每日额度。
 
 ## 数据库和存储
 

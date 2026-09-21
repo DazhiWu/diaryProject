@@ -70,7 +70,7 @@ Implement one administrator-only factual-answer flow:
 
 1. The administrator submits a natural-language question with the existing optional start/end dates.
 2. The server runs the existing query Embedding, hybrid RPC, reranker, merge, and diversification pipeline.
-3. The server passes at most five final excerpts to the existing ModelScope-hosted `deepseek-ai/DeepSeek-V3.2`.
+3. The original Phase 2 lookup flow passes at most five final excerpts to ModelScope. The current recall assistant preserves that lookup limit, while its later multi-direction modes may select at most eight excerpts and use the runtime-configured ModelScope model priority list.
 4. The model answers only from those excerpts.
 5. The response includes trusted server-built source citations.
 6. When the diary evidence is missing or inadequate, the response explicitly states that the current diary corpus contains insufficient evidence.

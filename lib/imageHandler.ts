@@ -1,5 +1,3 @@
-export interface ImageUploadResult { path: string; url: string }
-
 export async function compressImage(file: File, maxWidth = 1920, quality = 0.8): Promise<File> {
   return new Promise((resolve, reject) => {
     const canvas = document.createElement('canvas'); const context = canvas.getContext('2d'); const image = new Image()
@@ -7,11 +5,3 @@ export async function compressImage(file: File, maxWidth = 1920, quality = 0.8):
     image.onerror = () => reject(new Error('加载图片失败')); image.src = URL.createObjectURL(file)
   })
 }
-
-export function getImageUrl(path: string, bucket: string): string {
-  if (bucket === '2024To2025_diary_images') return `/api/media/diary?path=${encodeURIComponent(path)}`
-  if (bucket === '2025_Summary_Images') return `/api/media/yearly?path=${encodeURIComponent(path)}`
-  throw new Error('Unsupported media bucket')
-}
-
-export function getMultipleImageUrls(paths: string[], bucket: string): string[] { return paths.map((path) => getImageUrl(path, bucket)) }

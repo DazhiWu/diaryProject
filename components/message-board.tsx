@@ -1,15 +1,18 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, type FormEvent } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
 import { Spinner } from "@/components/ui/spinner"
-import { PlayIcon, PauseIcon, MusicIcon, PlusIcon, Trash2Icon } from "@/components/icons"
+import { EditIcon, PlayIcon, PauseIcon, MusicIcon, PlusIcon, Trash2Icon } from "@/components/icons"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { AudioUploader } from "./audio-uploader"
-import { fetchAudioMessages, deleteAudioMessage } from "@/lib/audioApi"
+import { fetchAudioMessages, deleteAudioMessage, updateAudioMessage } from "@/lib/audioApi"
 import type { AudioMessage } from "@/lib/audioHandler"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -27,6 +30,7 @@ function AudioPlayer({
   currentTime, 
   onTogglePlay, 
   onSeek,
+  onEdit,
   onDelete,
   isAdmin 
 }: { 
@@ -35,6 +39,7 @@ function AudioPlayer({
   currentTime: number
   onTogglePlay: () => void
   onSeek: (time: number) => void
+  onEdit?: () => void
   onDelete?: () => void
   isAdmin: boolean
 }) {
@@ -78,15 +83,26 @@ function AudioPlayer({
                 </p>
               </div>
               {/* 删除按钮 - 仅管理员可见 */}
-              {isAdmin && onDelete && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onDelete}
-                  className="text-muted-foreground hover:text-destructive hover:bg-destructive/5 flex-shrink-0"
-                >
-                  <Trash2Icon className="h-4 w-4" />
-                </Button>
+              {isAdmin && (
+                <div className="flex flex-shrink-0 gap-1">
+                  {onEdit && (
+                    <Button variant="ghost" size="icon" onClick={onEdit} aria-label={`编辑音频 ${message.title}`} title="编辑音频信息">
+                      <EditIcon className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {onDelete && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={onDelete}
+                      aria-label={`删除音频 ${message.title}`}
+                      title="删除音频"
+                      className="text-muted-foreground hover:text-destructive hover:bg-destructive/5"
+                    >
+                      <Trash2Icon className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -154,6 +170,9 @@ export function MessageBoard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showUploader, setShowUploader] = useState(false)
+  const [editingMessage, setEditingMessage] = useState<AudioMessage | null>(null)
+  const [editForm, setEditForm] = useState({ title: '', author: '', date: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
   
   // 音频播放状态
   const [playingId, setPlayingId] = useState<string | null>(null)
@@ -277,6 +296,33 @@ export function MessageBoard() {
     }
   }
 
+  const openEditDialog = (message: AudioMessage) => {
+    setEditingMessage(message)
+    setEditForm({ title: message.title, author: message.author, date: message.date.slice(0, 10) })
+  }
+
+  const handleEditSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!editingMessage || !editForm.title.trim() || !editForm.author.trim() || !editForm.date) return
+
+    setSavingEdit(true)
+    try {
+      const updated = await updateAudioMessage(editingMessage.id, {
+        title: editForm.title.trim(),
+        author: editForm.author.trim(),
+        date: editForm.date,
+      })
+      setMessages((current) => current.map((message) => message.id === updated.id ? updated : message))
+      setEditingMessage(null)
+      toast.success('音频信息已更新')
+    } catch (error) {
+      console.error('更新音频信息失败:', error)
+      toast.error('更新音频信息失败，请重试')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   // 处理上传成功
   const handleUploadSuccess = () => {
     setShowUploader(false)
@@ -395,6 +441,7 @@ export function MessageBoard() {
                 currentTime={playingId === message.id ? currentTime : 0}
                 onTogglePlay={() => handleTogglePlay(message)}
                 onSeek={(time) => handleSeek(message.id, time)}
+                onEdit={() => openEditDialog(message)}
                 onDelete={() => handleDelete(message)}
                 isAdmin={isAdmin}
               />
@@ -411,6 +458,58 @@ export function MessageBoard() {
           </p>
         </div>
       )}
+
+      <Dialog
+        open={editingMessage !== null}
+        onOpenChange={(open) => {
+          if (!open && !savingEdit) setEditingMessage(null)
+        }}
+      >
+        <DialogContent>
+          <form onSubmit={handleEditSubmit} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>编辑音频信息</DialogTitle>
+              <DialogDescription>修改标题、作者和记录日期，不会替换音频文件。</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="audio-edit-title">标题</Label>
+              <Input
+                id="audio-edit-title"
+                value={editForm.title}
+                onChange={(event) => setEditForm((current) => ({ ...current, title: event.target.value }))}
+                maxLength={200}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="audio-edit-author">作者</Label>
+              <Input
+                id="audio-edit-author"
+                value={editForm.author}
+                onChange={(event) => setEditForm((current) => ({ ...current, author: event.target.value }))}
+                maxLength={200}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="audio-edit-date">日期</Label>
+              <Input
+                id="audio-edit-date"
+                type="date"
+                value={editForm.date}
+                onChange={(event) => setEditForm((current) => ({ ...current, date: event.target.value }))}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditingMessage(null)} disabled={savingEdit}>取消</Button>
+              <Button type="submit" disabled={savingEdit || !editForm.title.trim() || !editForm.author.trim() || !editForm.date}>
+                {savingEdit ? '保存中...' : '保存修改'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
