@@ -56,7 +56,7 @@ The inspected Supabase project also contains `diaryInfo` and `rss_articles`. Cur
 
 ## Active recall access pattern
 
-The [private recall assistant](PRIVATE_RECALL_ASSISTANT.md) reuses `search_private_knowledge()` through the existing server search module. It makes at most five date-bounded searches per answer and does not add tables or change RPCs, RLS, grants, storage, or existing indexing eligibility. Follow-up reading is retrieval of indexed excerpts, not unrestricted diary reads. Answers, plans, context, and citations are not persisted. The retired Phase 3 runtime does not participate in recall requests or writes.
+The [private recall assistant](PRIVATE_RECALL_ASSISTANT.md) reuses `search_private_knowledge()` through the existing server search module. It makes at most five date-bounded searches per answer and does not add tables or change RPCs, RLS, grants, storage, or existing indexing eligibility. Follow-up reading is retrieval of indexed excerpts, not unrestricted diary reads. Answers, plans, context, and citations are not persisted. The deleted persistent-understanding runtime does not participate in recall requests or writes.
 
 ## Private knowledge index
 
@@ -74,13 +74,11 @@ The initial migration queued every existing diary. Indexing remains a separate a
 
 Current local processing waits at least two seconds between sources. Worker source exposes knowledge status, search, and factual answers; the Fact Layer is deployed and accepted in production, while production continues to block index-maintenance POST requests with `409`. Sync, rebuild, and retry are performed only from the local Next.js development server while the separately maintained FastAPI service is running. The current operator workflow assumes no diary insert or update occurs during an indexing window. If a non-transactional full rebuild request is interrupted by network failure, the operator reruns the complete rebuild locally. Knowledge status reports current indexed-source progress from `knowledge_index_jobs.status = 'completed'`; `knowledge_source_settings.last_indexed_at` remains historical metadata and is used only for the latest-index timestamp. The browser polls uncached status every two seconds during synchronization and refreshes once more on every exit path. A source failure is stored and processing advances without an automatic retry; three consecutive failures stop the current administrator sync and return the remaining claimed sources to `pending`. Manual retry changes failed rows back to `pending` with a new `queued_at`, so they intentionally remain behind older pending work. New `last_error` values are bounded structured JSON containing the failure category, safe HTTP status/code when available, an upstream error excerpt of at most 1,500 characters, and a diary-content excerpt of at most 3,000 characters with original-length/truncation metadata. Authorization, bearer-token, API-key, access-token, and secret-like values are redacted. The column is service-role-only but contains private diary material; do not expose it through browser APIs or logs. Legacy rows can retain earlier generic or ModelScope-specific failure categories until retried.
 
-## Dormant Phase 3 derived schema
+## Retired persistent-understanding schema
 
-Production migrations through Phase 3C were previously applied and created private `understanding_*` run, source, observation, evidence, review, summary, and aggregate tables plus service-role-only functions. Their historical rows remain dormant: the application no longer exposes `/api/knowledge/understanding`, no browser or server runtime path reads or writes these objects, and Ollama is no longer a project dependency.
+Migration `supabase/migrations/20260923064445_retire_phase3_understanding.sql` permanently removed the abandoned theme-timeline, observation-review, summary, and aggregate tables and their service-role functions from production on 2026-09-23. The deletion intentionally included historical derived rows and has no backup or rollback path. The application runtime and repository no longer contain the corresponding UI, API, Ollama integration, legacy migrations, contract tests, or archived designs. Older Workers that depend on those deleted objects must not be restored.
 
-The applied migrations, rollbacks, and postflights remain under `supabase/` so the existing production schema history is reproducible. RLS, deny-by-default browser access, and current grants remain unchanged. Do not delete these tables manually. A future removal requires an exported backup, a dependency inventory, and a new reviewed cleanup migration.
-
-Phase 3D comparison and semantic-quality v4 were never applied. Their migration, rollback, and verification SQL files are preserved under [`docs/archive/phase3/sql-unapplied`](archive/phase3/sql-unapplied/) and are intentionally outside the active migration runner. Historical design context is in [`docs/archive/phase3/README.md`](archive/phase3/README.md).
+The active private knowledge index and ModelScope daily quota are independent and remain unchanged.
 
 ## ModelScope daily call budget
 
@@ -175,8 +173,7 @@ Never substitute a service-role key for `SUPABASE_ANON_KEY`. The privileged clie
 - Active database migrations, rollbacks, and postflights remain under `supabase/`; this repository is not a complete migration chain.
 - `supabase/migrations/20260719155837_knowledge_base_index.sql` and its rollback/postflight define the active private knowledge index.
 - `supabase/migrations/20260720134848_modelscope_daily_quota.sql` and its rollback define the active shared ModelScope call budget.
-- Applied Phase 3A–3C migration, rollback, and verification files remain in `supabase/` only to preserve production history and support a future coordinated cleanup.
-- Never-applied Phase 3D/v4 SQL is archived under `docs/archive/phase3/sql-unapplied/` and must not be moved back into the active migration chain without a new product decision and full review.
+- `supabase/migrations/20260923064445_retire_phase3_understanding.sql` records the permanent removal of the retired persistent-understanding schema. The superseded migrations, rollbacks, postflights, contract tests, and never-applied design SQL were deleted.
 - `test_extra/CREATE_HEALTH_CONDITIONS_TABLE.sql` and `test_extra/CREATE_ANONYMOUS_MESSAGE_TABLE.sql` remain partial historical helpers.
 
 ## Change checklist
@@ -192,5 +189,5 @@ After database or Storage changes, verify:
 - knowledge embedding model/dimension consistency, queue retry/reclaim behavior, and RPC EXECUTE grants;
 - ModelScope quota 180/181 boundary behavior, Beijing-date rollover, fail-closed handling, exactly-one factual-answer reservation, zero-candidate non-reservation, and table/function grants;
 - Supabase security/performance advisors;
-- dormant Phase 3A–3C tables remain inaccessible to browser roles and outside all current application request paths;
+- the retired persistent-understanding tables/functions remain absent while the active knowledge index and ModelScope quota objects remain present;
 - this document, `AGENTS.md`, and relevant README/deployment guidance.

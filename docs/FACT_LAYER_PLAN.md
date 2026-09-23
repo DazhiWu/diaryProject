@@ -1,12 +1,12 @@
 # Fact Layer (Phase 2) Development Plan
 
-> Phase 2 acceptance history is retained below. The current extension is the [Private Diary Recall Assistant](PRIVATE_RECALL_ASSISTANT.md), with bounded multi-direction retrieval, optional current-experience context, up to eight cited excerpts, and no persistent understanding. The historical Phase 3 next-step plan is paused.
+> Phase 2 acceptance history is retained below. The current extension is the [Private Diary Recall Assistant](PRIVATE_RECALL_ASSISTANT.md), with bounded multi-direction retrieval, optional current-experience context, up to eight cited excerpts, and no persistent understanding.
 
 ## Purpose
 
 Phase 2 turns the existing administrator knowledge search into evidence-backed natural-language question answering over private diary content. It must remain a factual archive interface: answers come from retrieved diary excerpts, cite their sources, state when evidence is insufficient, and do not create long-term memory or personality conclusions.
 
-This document preserves the implemented Fact Layer boundary. Read it together with [`../AGENTS.md`](../AGENTS.md), [`DATABASE.md`](DATABASE.md), [`DEPLOY.md`](DEPLOY.md), and the current [`PRIVATE_RECALL_ASSISTANT.md`](PRIVATE_RECALL_ASSISTANT.md). The former digital-twin route is retained only in the [Phase 3 archive](archive/phase3/README.md).
+This document preserves the implemented Fact Layer boundary. Read it together with [`../AGENTS.md`](../AGENTS.md), [`DATABASE.md`](DATABASE.md), [`DEPLOY.md`](DEPLOY.md), and the current [`PRIVATE_RECALL_ASSISTANT.md`](PRIVATE_RECALL_ASSISTANT.md).
 
 ## Confirmed Phase 1 foundation
 
@@ -45,12 +45,7 @@ As of 2026-07-30:
 - The deployed Phase 2 Worker version is `b258ef8d-e303-42f2-941b-2dd72a2391ea`; the immediate pre-Phase-2 rollback version is `b897c9f4-0e65-41d9-b5ae-2aafc0245b89`.
 - Cloudflare Workers Builds is confirmed on GitHub `DazhiWu/diaryProject`, branch `main`, root `/`. Its current build command is `pnpm run cf:build`, and its deploy command is `node scripts/deploy-worker.mjs` so deployment reuses the completed OpenNext artifact without triggering the package `predeploy` build again.
 
-Phase 2 production acceptance is complete. Phase 3 may begin under the operator-approved development baseline below:
-
-1. Freeze the current 598 completed indexed sources as the initial Phase 3 development corpus.
-2. Allow daily diary writes to continue creating pending index jobs; pending sources do not block Phase 3 development and must not be represented as covered by a corpus-analysis result.
-3. Do not sync the pending backlog merely to keep development counts current. After the Phase 3 feature is complete, index every remaining eligible diary, invalidate or regenerate affected derived records, and run the full Phase 3 production acceptance gate.
-4. Each Phase 3 analysis run must persist or otherwise reproducibly identify its exact eligible source IDs/content hashes and report eligible, processed, failed, stale, and excluded coverage.
+Phase 2 production acceptance is complete. The active recall assistant searches the current eligible index on demand and does not freeze a separate analysis corpus.
 
 ## Confirmed operating decisions
 
@@ -164,7 +159,7 @@ Extend the existing administrator knowledge-base view:
 
 Do not add chat history, conversation memory, editable AI conclusions, or public access in this phase.
 
-These capabilities are outside the active product boundary. Their former order, review requirements, privacy boundaries, and completion gates remain available in the [Phase 3 archive](archive/phase3/README.md) as historical context.
+Persistent theme timelines, manual observation review, period comparison, personality profiles, and automatic memory writeback remain outside the active product boundary.
 
 ## Required tests
 
@@ -195,7 +190,7 @@ git diff --check
 
 ## Completion criteria
 
-Phase 2 satisfies the code, deployment, rollback, and production-acceptance criteria below. The intentionally deferred pending-index backlog is a Phase 3 development-baseline decision, not unfinished Phase 2 implementation.
+Phase 2 satisfies the code, deployment, rollback, and production-acceptance criteria below. Pending index jobs are ordinary maintenance work and are not part of a separate corpus-analysis phase.
 
 Phase 2 first release is complete when:
 

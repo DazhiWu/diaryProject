@@ -1,6 +1,6 @@
 # AI 日记分析应用
 
-这是一个基于 Next.js、React 和 Supabase 的个人日记应用。它支持日记 CRUD、搜索与日历浏览、图片和音频、健康记录、匿名留言、CSV 导出、年度总结与管理员个人知识库。日记分析、翻译和有引用的事实问答由服务端调用 ModelScope；旧的主题时间线、人工审核和跨月比较运行代码已经归档；已产生的数据库历史数据暂时保留。本地开发的知识库索引和查询 Embedding 调用 Qwen3-Embedding-0.6B FastAPI 服务；部署后的查询 Embedding 与候选重排使用 Cloudflare Workers AI。
+这是一个基于 Next.js、React 和 Supabase 的个人日记应用。它支持日记 CRUD、搜索与日历浏览、图片和音频、健康记录、匿名留言、CSV 导出、年度总结与管理员个人知识库。日记分析、翻译和有引用的事实问答由服务端调用 ModelScope；已退役的主题时间线、人工审核和跨月比较功能及其数据库对象已经删除。本地开发的知识库索引和查询 Embedding 调用 Qwen3-Embedding-0.6B FastAPI 服务；部署后的查询 Embedding 与候选重排使用 Cloudflare Workers AI。
 
 ## 功能
 
@@ -113,7 +113,6 @@ pnpm cf:build
 - 音频：`audio_messages`
 - 年度总结：`yearly_summaries`、`important_events`、`ai_analysis_sections`、`ai_analysis_opinions`、`yearly_images`
 - 个人知识库：`knowledge_source_settings`、`knowledge_chunks`、`knowledge_index_jobs`（由迁移 `20260719155837_knowledge_base_index.sql` 创建）
-- 归档理解数据：生产中已应用的 `understanding_*` 表保留为不再读写的历史派生数据；当前应用没有对应页面或 API。
 - ModelScope 分析/翻译/事实回答生成调用预算：`modelscope_daily_usage`（由迁移 `20260720134848_modelscope_daily_quota.sql` 创建）
 
 Storage bucket 为 `2024To2025_diary_images`、`2025_Summary_Images` 和 `audio_messages`。
@@ -122,7 +121,7 @@ Batch 3 的媒体不变量迁移已于 2026-07-13 在生产执行并通过 postf
 
 `supabase/migrations/20260719155837_knowledge_base_index.sql` 已在生产应用。迁移为现有日记创建待索引任务；管理员需要同时启动本地 FastAPI 服务和 `pnpm dev`，再从本地页面执行同步和知识查询。本地索引使用 `input_type: "document"`，本地查询使用 `input_type: "query"` 并在服务端归一化；本地查询不初始化 Workers AI 绑定，也不运行 BGE 重排。部署后的查询不调用回环服务，仍使用 Workers AI Embedding 与 Reranker。此运行方式不修改现有文档向量，也不需要数据库迁移或重建索引。
 
-主题时间线、人工审核和跨月比较的运行代码已经移除。已应用的 3A–3C 数据表与历史数据暂时保留；从未应用的 3D/v4 SQL 已移出活动迁移目录。当前开发目标见 [私人日记回顾助手](docs/PRIVATE_RECALL_ASSISTANT.md)，历史材料见 [Phase 3 归档](docs/archive/phase3/README.md)。
+主题时间线、人工审核和跨月比较的运行代码、历史数据库对象及未应用设计 SQL 已全部删除。当前开发目标见 [私人日记回顾助手](docs/PRIVATE_RECALL_ASSISTANT.md)。
 
 `supabase/migrations/20260720134848_modelscope_daily_quota.sql` 已于 2026-07-20 在生产应用。它使用 Supabase 原子计数协调所有 Worker 实例；计数不可用时调用失败关闭，OpenAI SDK 自动重试被禁用，确保一次数据库预留最多对应一次上游 HTTP 调用。由于无法可靠回溯迁移前的当日调用，迁移当天已保守初始化为 180 次并暂停到北京时间次日零点。
 
@@ -153,7 +152,6 @@ pnpm run deploy
 - [`docs/DATABASE.md`](docs/DATABASE.md)：数据库、RLS、Storage 与访问模式。
 - [`docs/DEPLOY.md`](docs/DEPLOY.md)：OpenNext、Wrangler、环境变量与部署流程。
 - [`docs/FACT_LAYER_PLAN.md`](docs/FACT_LAYER_PLAN.md)：第二阶段事实问答的已实现边界、验证要求与生产验收状态。
-- [`docs/archive/phase3/README.md`](docs/archive/phase3/README.md)：已归档的主题时间线、人工审核、跨月比较、数字分身设计和未应用 SQL。
 
 ## 许可证
 

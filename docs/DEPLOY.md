@@ -6,7 +6,7 @@ Production targets Cloudflare Workers through the OpenNext Cloudflare adapter. N
 
 ## Active recall rollout boundary
 
-The [private recall assistant](PRIVATE_RECALL_ASSISTANT.md) needs no new migration, environment variable, binding, or credential. It reuses the deployed index RPC, Workers AI, ModelScope priority list, per-attempt budget, and administrator authorization. Each request may make up to five existing search calls; planning makes no ModelScope call. Because those searches and ordered model attempts can make one response legitimately long, the authorized answer route streams padded NDJSON start, progress, and heartbeat events every ten seconds until its final result or safe error event. The browser shows the current stage and elapsed time, while heartbeats repeat the latest stage to keep the connection and UI active. Progress frames contain safe stage metadata only and never include the question, diary excerpts, prompts, reasoning content, provider bodies, raw error details, or credentials. The retired Phase 3 runtime and Ollama integration are absent from deployable source; dormant production `understanding_*` data is outside the request path.
+The [private recall assistant](PRIVATE_RECALL_ASSISTANT.md) needs no new migration, environment variable, binding, or credential. It reuses the deployed index RPC, Workers AI, ModelScope priority list, per-attempt budget, and administrator authorization. Each request may make up to five existing search calls; planning makes no ModelScope call. Because those searches and ordered model attempts can make one response legitimately long, the authorized answer route streams padded NDJSON start, progress, and heartbeat events every ten seconds until its final result or safe error event. The browser shows the current stage and elapsed time, while heartbeats repeat the latest stage to keep the connection and UI active. Progress frames contain safe stage metadata only and never include the question, diary excerpts, prompts, reasoning content, provider bodies, raw error details, or credentials. The retired theme-timeline/Ollama runtime and its production database objects have been deleted. Older Workers that depend on those removed objects must not be restored.
 
 ## Current deployment architecture
 
@@ -60,7 +60,6 @@ Cloudflare was inspected read-only on 2026-07-12, directly deployed again on 202
 | `lib/server/workersAi.ts` | Workers AI query Embedding, vector normalization, and candidate reranking |
 | `supabase/migrations/20260719155837_knowledge_base_index.sql` | Applied private knowledge-index schema and RPCs |
 | `supabase/migrations/20260720134848_modelscope_daily_quota.sql` | Required shared daily ModelScope call-budget table and reservation RPC |
-| `docs/archive/phase3/README.md` | Retired Phase 3 runtime boundary, historical designs, and never-applied SQL archive |
 | `.gitignore` | Excludes `.env*`, `.open-next/`, `.wrangler/`, generated types, logs, build output |
 
 There is no `.env.example` in the repository.
@@ -231,7 +230,7 @@ Repository-confirmed source rollback:
 2. Rebuild/redeploy that commit or push the revert to the production branch.
 3. Repeat post-deployment verification.
 
-Historical Worker versions remain available for source rollback. Dormant `understanding_*` objects are not part of application rollback: do not remove them while any older Worker exposing Phase 3 routes could still be restored. A later schema cleanup must use its own reviewed migration and backup. The ModelScope quota rollback must not run while deployed source still depends on it; the knowledge-index rollback removes only derived index objects and preserves source diaries.
+Historical Worker versions remain available for ordinary source rollback, but Workers that depend on the deleted theme-timeline database objects must not be restored. The ModelScope quota rollback must not run while deployed source still depends on it; the knowledge-index rollback removes only derived index objects and preserves source diaries.
 
 ## Local and deployed knowledge-query providers
 

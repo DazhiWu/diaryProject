@@ -4,7 +4,7 @@
 
 The active goal is an administrator-only, on-demand diary recall assistant: find past experiences, inspect possible coping actions and outcomes, and return original-diary citations. Question planning is ephemeral. There are no stored themes, observation review queues, period-comparison records, personality profiles, or automatic long-term memory writes.
 
-The former Phase 3 understanding/digital-twin runtime has been retired. Its UI, API, review/comparison services, and Ollama integration are removed. Applied Phase 3A–3C schema and historical rows remain dormant; never-applied 3D/v4 SQL is archived outside the migration runner. This assistant uses only the existing private knowledge search and ModelScope answer infrastructure and does not call `understanding_*` tables or RPCs.
+The former persistent-understanding runtime has been retired. Its UI, API, review/comparison services, Ollama integration, database objects, historical rows, legacy migrations, and archived designs are removed. This assistant uses only the existing private knowledge search and ModelScope answer infrastructure.
 
 ## Implemented request flow
 
@@ -30,8 +30,7 @@ The administrator navigation opens “日记回顾”. The page contains index c
 - If the ModelScope SDK cannot read or parse a response body, including a workerd `TypeError` raised while reading a response aborted at the deadline, the request is treated as an upstream response failure and advances to the next configured model after reserving its own quota slot. Per-model logs record only model name, outcome, elapsed milliseconds, safe status, and safe code.
 - Authorization, request validation, and interactive rate-limit failures occur before streaming and preserve their HTTP status. Once the answer stream has started with HTTP `200`, later retrieval, quota, configuration, and provider failures are delivered as a final safe NDJSON error event with the original application status; the browser converts that event back into the existing error message flow.
 - Document indexing still requires the local Next.js and FastAPI environment. This change does not run backlog jobs or rebuild vectors.
-- The 598-source frozen fingerprint belongs to paused Phase 3 only; recall searches the current eligible index through the existing RPC.
-- The retired understanding API and its client/runtime modules are absent from deployable source. Historical material is indexed from [the Phase 3 archive](archive/phase3/README.md).
+- Recall searches the current eligible index through the existing RPC; it does not rely on a frozen corpus or a persistent understanding layer.
 - Test/lint/Next.js/OpenNext validation does not deploy the change. Browser fixtures validate interaction and presentation, not live-provider retrieval quality. Real diary/provider acceptance should check genuinely helpful retrieval, missing follow-up evidence, incorrect causal claims, and citation fidelity before claiming quality acceptance.
 
 ## Future work boundary
