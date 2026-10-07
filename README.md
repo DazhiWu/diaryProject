@@ -5,7 +5,7 @@
 ## 功能
 
 - 创建、编辑、删除和分页浏览日记，支持内容/副标题搜索与日历视图。
-- 每篇日记最多选择 18 张图片；浏览器会把图片压缩为 WebP 后上传到 Supabase Storage。
+- 每篇日记最多选择 18 张图片；写日记时多选照片按文件选择器返回的顺序添加，可用照片下方的前移/后移箭头调整顺序，保存时保留调整后的顺序。浏览器会把图片压缩为 WebP 后上传到 Supabase Storage。
 - AI 分析生成短标题和情绪标签；翻译同样通过服务端接口完成，ModelScope 密钥不进入浏览器代码。
 - 管理员个人知识库使用本地 `Qwen/Qwen3-Embedding-0.6B` 将日记按原文位置分段并生成 1024 维向量。本地 `pnpm dev` 也用该服务生成归一化查询向量，并按向量相似度选择候选，不连接 Workers AI。部署后的搜索由 Cloudflare `@cf/qwen/qwen3-embedding-0.6b` 生成查询向量，再由 `@cf/baai/bge-reranker-base` 重排前 5 个结果。两种环境都复用 Supabase pgvector/原文融合 RPC；页面通过 `rerankApplied` 区分是否应用重排。
 - 管理员日记回顾按需理解问题：历史问题默认查全部已索引日记；应对办法和相似经历使用多个检索方向，应对类问题最多补查两次随后七天的相关片段。可提供当前经历和日期；等待期间显示检索、证据筛选、模型生成、备用模型切换和引用校验进度。回答附原日记引用，显示实际范围及选读量，区分原文与 AI 解读，不生成长期记忆或审核任务。保留原有结构化引用校验和 ModelScope 额度限制。详见 [回顾助手](docs/PRIVATE_RECALL_ASSISTANT.md)。
@@ -53,6 +53,8 @@
 在未提交的 `.env.local` 中配置变量；仓库目前没有 `.env.example`。不要提交真实 URL、密钥、令牌或密码。
 
 本地 `pnpm dev` 优先直接读取 `.env.local` 注入的 `process.env`。只有本地值缺失时才回退到 Cloudflare context；生产 Worker 仍以运行时 bindings 为准。这个顺序避免普通会话校验和 Supabase API 无意义地建立远程 Workers 绑定连接。
+
+开发启动脚本会让 Node 的 `fetch` 遵循现有的 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 环境变量。在 WSL 中如果日记接口因直连 Supabase 失败而返回 500，确认代理可用后重启 `pnpm dev` 即可应用该设置；生产 Worker 的构建与运行不使用这个启动脚本。
 
 ```dotenv
 SUPABASE_URL=

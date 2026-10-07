@@ -2,7 +2,8 @@
 
 import type React from "react"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
+import { ArrowLeft, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
@@ -25,7 +26,17 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
   const [images, setImages] = useState<{ file: File | null; url: string }[]>(
     entry?.images ? entry.images.map(url => ({ file: null, url })) : []
   )
+  const [isSaving, setIsSaving] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const previewUrls = useRef(new Set<string>())
+
+  useEffect(() => {
+    const urls = previewUrls.current
+    return () => {
+      urls.forEach(url => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
 
   const maxDate = new Date().toISOString().split('T')[0]
 
@@ -37,14 +48,13 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
       const remainingSlots = 18 - images.length
       const filesToProcess = fileArray.slice(0, remainingSlots)
 
-      filesToProcess.forEach((file) => {
-        // 显示预览
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          setImages((prev) => [...prev, { file, url: reader.result as string }])
-        }
-        reader.readAsDataURL(file)
+      // Create previews synchronously so decoding speed cannot change selection order.
+      const additions = filesToProcess.map((file) => {
+        const url = URL.createObjectURL(file)
+        previewUrls.current.add(url)
+        return { file, url }
       })
+      setImages((prev) => [...prev, ...additions])
     }
     // Reset input
     if (fileInputRef.current) {
@@ -53,21 +63,42 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
   }
 
   const removeImage = (index: number) => {
+    const url = images[index]?.url
+    if (url && previewUrls.current.delete(url)) URL.revokeObjectURL(url)
     setImages((prev) => prev.filter((_, i) => i !== index))
   }
 
+  const moveImage = (index: number, direction: -1 | 1) => {
+    setImages(prev => {
+      const target = index + direction
+      if (target < 0 || target >= prev.length) return prev
+      const reordered = [...prev]
+      const image = reordered[index]
+      reordered[index] = reordered[target]
+      reordered[target] = image
+      return reordered
+    })
+  }
+
   const handleSave = async () => {
-    if (content.trim()) {
-      // 统一使用UTC时区处理日期
-      const utcDate = new Date(date);
-      // 提取文件对象（排除已有的 Storage URL）
-      const files = images.filter(img => img.file).map(img => img.file!).filter(Boolean)
-      const success = await onSave(content, subtitle.trim(), utcDate, files)
-      if (success) {
-        setContent("")
-        setSubtitle("")
-        setDate(new Date().toISOString().split('T')[0])
-        setImages([])
+    if (content.trim() && !isSaving) {
+      setIsSaving(true)
+      try {
+        // 统一使用UTC时区处理日期
+        const utcDate = new Date(date);
+        // 提取文件对象（排除已有的 Storage URL）
+        const files = images.filter(img => img.file).map(img => img.file!).filter(Boolean)
+        const success = await onSave(content, subtitle.trim(), utcDate, files)
+        if (success) {
+          setContent("")
+          setSubtitle("")
+          setDate(new Date().toISOString().split('T')[0])
+          previewUrls.current.forEach(url => URL.revokeObjectURL(url))
+          previewUrls.current.clear()
+          setImages([])
+        }
+      } finally {
+        setIsSaving(false)
       }
     }
   }
@@ -120,7 +151,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
         {images.length > 0 && (
           <div className={`grid gap-2 ${getGridClass(images.length)}`}>
             {images.map((image, index) => (
-              <div key={index} className="relative aspect-square">
+              <div key={image.url} className="relative aspect-square">
                 <img
                   src={image.url || "/placeholder.svg"}
                   alt={`Upload ${index + 1}`}
@@ -131,9 +162,37 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
                   variant="destructive"
                   className="absolute right-1 top-1 h-6 w-6"
                   onClick={() => removeImage(index)}
+                  aria-label={`删除第 ${index + 1} 张照片`}
                 >
                   <XIcon className="h-3 w-3" />
                 </Button>
+                <span className="absolute left-1 top-1 rounded bg-black/60 px-2 py-1 text-xs text-white">{index + 1}</span>
+                <div className="absolute bottom-1 left-1 right-1 flex justify-between gap-1">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="secondary"
+                    className="h-8 w-8"
+                    aria-label={`第 ${index + 1} 张照片前移`}
+                    title="前移"
+                    disabled={index === 0}
+                    onClick={() => moveImage(index, -1)}
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="secondary"
+                    className="h-8 w-8"
+                    aria-label={`第 ${index + 1} 张照片后移`}
+                    title="后移"
+                    disabled={index === images.length - 1}
+                    onClick={() => moveImage(index, 1)}
+                  >
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -165,8 +224,8 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
             <Button variant="outline" onClick={onCancel}>
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={!content.trim()}>
-              {entry ? "Update Entry" : "Save Entry"}
+            <Button onClick={handleSave} disabled={!content.trim() || isSaving}>
+              {isSaving ? "Saving" : entry ? "Update Entry" : "Save Entry"}
             </Button>
           </div>
         </div>
