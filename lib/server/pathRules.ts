@@ -6,6 +6,8 @@ const diaryImagePattern = /^(\d{4})\/(\d{8})_(\d+)\.webp$/u
 const yearlyImagePattern = /^(yearly|\d{4})\/([1-9]\d*)\.webp$/u
 const audioPattern = /^([^/\\?%#]+\.mp3)$/u
 
+export const DIARY_BUCKET = 'Diary_Images'
+
 function invalidPath(): never {
   throw new HttpError(400, 'Invalid media path')
 }

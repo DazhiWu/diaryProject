@@ -10,7 +10,7 @@
 - 管理员个人知识库使用本地 `Qwen/Qwen3-Embedding-0.6B` 将日记按原文位置分段并生成 1024 维向量。本地 `pnpm dev` 也用该服务生成归一化查询向量，并按向量相似度选择候选，不连接 Workers AI。部署后的搜索由 Cloudflare `@cf/qwen/qwen3-embedding-0.6b` 生成查询向量，再由 `@cf/baai/bge-reranker-base` 重排前 5 个结果。两种环境都复用 Supabase pgvector/原文融合 RPC；页面通过 `rerankApplied` 区分是否应用重排。
 - 管理员日记回顾按需理解问题：历史问题默认查全部已索引日记；应对办法和相似经历使用多个检索方向，应对类问题最多补查两次随后七天的相关片段。可提供当前经历和日期；等待期间显示检索、证据筛选、模型生成、备用模型切换和引用校验进度。回答附原日记引用，显示实际范围及选读量，区分原文与 AI 解读，不生成长期记忆或审核任务。保留原有结构化引用校验和 ModelScope 额度限制。详见 [回顾助手](docs/PRIVATE_RECALL_ASSISTANT.md)。
 - ModelScope 分析、翻译和事实回答生成共享北京时间自然日 180 次的服务端安全上限；每个实际尝试的模型各消耗一次额度。模型按 `MODELSCOPE_CHAT_MODEL` 的顺序调用，且只对白名单内的上游异常切换：网络/超时、明确可重试的 HTTP 或模型错误码、SDK 边界无法读取或解析响应体，以及缺少/空白内容、分析格式错误、事实问答结构/引用错误。认证、配置、额度、请求合同、数据库和未知程序异常不切换，并向页面返回安全原因；所有模型均发生可切换异常时提示“所有模型 API 调用失败”。零候选问答、知识索引和检索阶段不消耗此额度。
-- 年度总结支持选择 2024、2025 和 2026 年。管理员首次保存重要事件、AI 读后感或上传年度照片时会创建对应的年度记录。可用 [2026 年 AI 读后感提示词](docs/2026_YEARLY_READING_PROMPT.md) 将全年日记整理为可录入的主题和观点。
+- 年度总结支持选择 2024、2025 和 2026 年。管理员首次保存重要事件、AI 读后感或上传年度照片时会创建对应的年度记录。年度相册支持上传 JPG、PNG 等常见图片并自动压缩为 WebP，也可按所选年份从日记图片中多选导入。可用 [2026 年 AI 读后感提示词](docs/2026_YEARLY_READING_PROMPT.md) 将全年日记整理为可录入的主题和观点。
 - 匿名留言支持 1–2000 字内容、HTML 转义和每页 10 条分页；写入通过同源 API 按客户端 IP 限制为每 60 秒 3 条。
 - 健康状况与 CSV 导出共用日历日期范围选择器（最早可选 2024-11-01）；健康图例仅显示与当前日历月重叠的记录。
 - 支持按日期范围导出 CSV，以及上传、播放、编辑元数据和删除音频。
@@ -117,7 +117,7 @@ pnpm cf:build
 - 个人知识库：`knowledge_source_settings`、`knowledge_chunks`、`knowledge_index_jobs`（由迁移 `20260719155837_knowledge_base_index.sql` 创建）
 - ModelScope 分析/翻译/事实回答生成调用预算：`modelscope_daily_usage`（由迁移 `20260720134848_modelscope_daily_quota.sql` 创建）
 
-Storage bucket 为 `2024To2025_diary_images`、`Summary_Images` 和 `audio_messages`。年度照片按年份保存，例如 `Summary_Images/2026/1.webp`。
+Storage bucket 为 `Diary_Images`、`Summary_Images` 和 `audio_messages`。年度照片按年份保存，例如 `Summary_Images/2026/1.webp`。
 
 Batch 3 的媒体不变量迁移已于 2026-07-13 在生产执行并通过 postflight 与重复 preflight。Batch 4、Batch 5 和后续匿名留言/函数 ACL 加固均已于 2026-07-15 在生产完成并通过回归。个人知识库迁移及首批 Worker 已于 2026-07-20 上线并通过单篇索引、搜索和来源日记回归。详见 [`docs/DATABASE.md`](docs/DATABASE.md)。
 

@@ -18,7 +18,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [selectedYear, setSelectedYear] = useState('2024')
   const useLegacyAnalysisLayout = selectedYear === '2024' || selectedYear === '2025'
   const { isAdmin } = useAuth()
-  const { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage } = useYearlySummaryController(selectedYear)
+  const { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage } = useYearlySummaryController(selectedYear)
   const [eventViewMode, setEventViewMode] = useState<'list' | 'timeline'>('timeline')
   const [analysisViewMode, setAnalysisViewMode] = useState<'card' | 'screen'>('screen')
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | number | null>(null)
@@ -82,7 +82,10 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
     {isLoading ? <div className="flex justify-center items-center py-8"><div className="flex flex-col items-center gap-2"><div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" /><p className="text-muted-foreground">加载数据中...</p></div></div> : <>
       <AnalysisSection analyses={summary.aiAnalyses} useLegacyLayout={useLegacyAnalysisLayout} isAdmin={isAdmin} viewMode={analysisViewMode} selectedAnalysisId={selectedAnalysisId} selectedOpinionId={selectedOpinionId} onViewModeChange={setAnalysisViewMode} onAnalysisSelect={selectAnalysis} onOpinionSelect={setSelectedOpinionId} onAdd={openNewAnalysis} onEdit={openAnalysis} onDelete={(id) => void removeAnalysis(id)} />
       <EventsSection events={summary.importantEvents} isAdmin={isAdmin} viewMode={eventViewMode} onViewModeChange={setEventViewMode} onAdd={openNewEvent} onEdit={openEvent} onDelete={(id) => void removeEvent(id)} />
-      {selectedYear !== '2024' && <GallerySection images={summary.investmentImages} isAdmin={isAdmin} isLoading={isImagesLoading} onUpload={(event) => { const file = event.target.files?.[0]; if (file) { void uploadImage(file); event.target.value = '' } }} />}
+      {(selectedYear !== '2024' || isAdmin || summary.investmentImages.length > 0) && (
+        <GallerySection key={selectedYear} year={selectedYear} images={summary.investmentImages}
+          isAdmin={isAdmin} isLoading={isImagesLoading} onUpload={uploadImage} onImport={importDiaryImage} />
+      )}
     </>}
 
     <EditorDialogs year={selectedYear} eventOpen={isEventDialogOpen} analysisOpen={isAnalysisDialogOpen} editingEvent={editingEvent} editingAnalysis={editingAnalysis} eventForm={eventForm} analysisForm={analysisForm} setEventOpen={setIsEventDialogOpen} setAnalysisOpen={setIsAnalysisDialogOpen} setEventForm={setEventForm} setAnalysisForm={setAnalysisForm} onSaveEvent={() => { void saveEvent(editingEvent, eventForm).then((saved) => { if (saved) setIsEventDialogOpen(false) }) }} onSaveAnalysis={() => { void saveAnalysis(editingAnalysis, analysisForm).then((saved) => { if (saved) setIsAnalysisDialogOpen(false) }) }} />

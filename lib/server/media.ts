@@ -2,10 +2,9 @@ import 'server-only'
 
 import { requireServerEnv } from '@/lib/server/env'
 import { HttpError, type Role } from '@/lib/server/session'
-import { parseAudioPath, parseDiaryImagePath, parseSingleRange, parseYearlyImagePath, YEARLY_BUCKET } from '@/lib/server/pathRules'
+import { DIARY_BUCKET, parseAudioPath, parseDiaryImagePath, parseSingleRange, parseYearlyImagePath, YEARLY_BUCKET } from '@/lib/server/pathRules'
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 
-const DIARY_BUCKET = '2024To2025_diary_images'
 const AUDIO_BUCKET = 'audio_messages'
 
 type Range = { start: number; end: number; length: number }

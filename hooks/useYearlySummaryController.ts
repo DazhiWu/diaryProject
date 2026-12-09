@@ -13,10 +13,12 @@ import {
   deleteImportantEvent,
   fetchInvestmentImages,
   fetchYearlySummary,
+  importYearlyDiaryPhoto,
   updateAIAnalysisSection,
   updateImportantEvent,
   type AIAnalysisSection,
   type ImportantEvent,
+  type InvestmentImage,
   type YearlySummary,
 } from '@/lib/yearlySummaryApi'
 
@@ -96,10 +98,25 @@ export function useYearlySummaryController(year: string) {
     catch (error) { console.error('Error deleting AI读后感:', error); toast.error('删除AI读后感失败') }
   }
 
-  async function uploadImage(file: File) {
-    try { const image = await addInvestmentImage(year, file); setSummary((current) => ({ ...current, investmentImages: [...current.investmentImages, image] })); toast.success('图片上传成功') }
-    catch (error) { console.error('Error uploading image:', error); toast.error('图片上传失败') }
+  function appendImage(image: InvestmentImage) {
+    setSummary((current) => current.year === year
+      ? { ...current, investmentImages: [...current.investmentImages, image] }
+      : current)
   }
 
-  return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage }
+  async function uploadImage(file: File) {
+    try {
+      appendImage(await addInvestmentImage(year, file))
+      toast.success('图片上传成功')
+    } catch (error) {
+      console.error('Error uploading image:', error)
+      toast.error('图片上传失败，请确认格式和压缩后大小')
+    }
+  }
+
+  async function importDiaryImage(path: string) {
+    appendImage(await importYearlyDiaryPhoto(year, path))
+  }
+
+  return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage }
 }

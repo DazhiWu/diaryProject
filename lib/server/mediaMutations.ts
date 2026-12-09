@@ -1,10 +1,10 @@
 import 'server-only'
 
 import { HttpError } from '@/lib/server/session'
-import { assertDiaryImagePathMatchesDate, parseAudioPath as parseStrictAudioPath } from '@/lib/server/pathRules'
+import { assertDiaryImagePathMatchesDate, DIARY_BUCKET, parseAudioPath as parseStrictAudioPath } from '@/lib/server/pathRules'
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 
-export const DIARY_BUCKET = '2024To2025_diary_images'
+export { DIARY_BUCKET }
 export const AUDIO_BUCKET = 'audio_messages'
 
 export type MutationResult = { databaseDeleted: boolean; storageDeleted: boolean; residualPaths: string[] }

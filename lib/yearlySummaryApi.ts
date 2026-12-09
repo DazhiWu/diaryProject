@@ -1,8 +1,15 @@
+import { compressImage } from './imageHandler'
+
 export interface ImportantEvent { id: string | number; startDate: string; endDate: string; description: string }
 export interface AIAnalysisOpinion { id: string | number; content: string; analysis: string; created_at?: string }
 export interface AIAnalysisSection { id: string | number; title: string; content: string; opinions: AIAnalysisOpinion[]; created_at?: string }
 export interface InvestmentImage { id: string | number; url: string; alt: string; path: string }
 export interface YearlySummary { year: string; importantEvents: ImportantEvent[]; aiAnalyses: AIAnalysisSection[]; investmentImages: InvestmentImage[] }
+export interface DiaryPhotoPage {
+  images: { path: string; date: string; url: string }[]
+  previousOffset: number | null
+  nextOffset: number | null
+}
 
 const cache: Record<string, YearlySummary | null> = {}
 async function request<T>(path: string, init?: RequestInit): Promise<T> { const response = await fetch(path, init); if (!response.ok) { const body = await response.json().catch(() => null) as { error?: string } | null; throw new Error(body?.error ?? 'Yearly summary request failed') }; return response.status === 204 ? undefined as T : response.json() as Promise<T> }
@@ -18,4 +25,29 @@ export async function updateAIAnalysisSection(id: number, section: Omit<AIAnalys
 export async function deleteAIAnalysisSection(id: number, year = new Date().getFullYear().toString()): Promise<void> { clear(year); await request(`/api/yearly-summaries/${year}?kind=section&id=${id}`, { method: 'DELETE' }) }
 export async function addAIAnalysisOpinion(sectionId: number, opinion: Omit<AIAnalysisOpinion, 'id'>, year = new Date().getFullYear().toString()): Promise<AIAnalysisOpinion> { clear(year); return request(`/api/yearly-summaries/${year}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'opinion.create', sectionId, opinion }) }) }
 export async function deleteAIAnalysisOpinion(id: number, year = new Date().getFullYear().toString()): Promise<void> { clear(year); await request(`/api/yearly-summaries/${year}?kind=opinion&id=${id}`, { method: 'DELETE' }) }
-export async function addInvestmentImage(year: string, file: File): Promise<InvestmentImage> { clear(year); const form = new FormData(); form.set('file', file); const result = await request<{ id: string | number; path: string; updatedAt?: string }>(`/api/yearly-summaries/${year}/images`, { method: 'POST', body: form }); return { id: result.id, path: result.path, alt: `Yearly image ${result.id}`, url: `/api/media/yearly?path=${encodeURIComponent(result.path)}&v=${encodeURIComponent(result.updatedAt ?? '')}` } }
+async function saveInvestmentImage(year: string, url: string, options: RequestInit): Promise<InvestmentImage> {
+  const { id, path, updatedAt } = await request<{ id: string | number; path: string; updatedAt?: string }>(url, options)
+  clear(year)
+  return {
+    id, path, alt: `Yearly image ${id}`,
+    url: `/api/media/yearly?path=${encodeURIComponent(path)}&v=${encodeURIComponent(updatedAt ?? '')}`,
+  }
+}
+
+export async function addInvestmentImage(year: string, file: File): Promise<InvestmentImage> {
+  const form = new FormData()
+  form.set('file', await compressImage(file))
+  return saveInvestmentImage(year, `/api/yearly-summaries/${year}/images`, { method: 'POST', body: form })
+}
+
+export async function fetchYearlyDiaryPhotos(year: string, offset: number, signal: AbortSignal): Promise<DiaryPhotoPage> {
+  return request(`/api/yearly-summaries/${year}/images/diary?offset=${offset}`, { signal })
+}
+
+export async function importYearlyDiaryPhoto(year: string, path: string): Promise<InvestmentImage> {
+  return saveInvestmentImage(year, `/api/yearly-summaries/${year}/images/diary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+}
