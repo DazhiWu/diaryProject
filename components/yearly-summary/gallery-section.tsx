@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import MasonryPhotoGallery from '@/components/masonry-photo-gallery'
-import type { InvestmentImage } from '@/lib/yearlySummaryApi'
+import type { DiaryPhoto, InvestmentImage } from '@/lib/yearlySummaryApi'
 import { DiaryPhotoPicker } from './diary-photo-picker'
 
 const PHOTO_FORMATS = '.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif'
@@ -13,7 +13,7 @@ type Props = {
   isAdmin: boolean
   isLoading: boolean
   onUpload: (file: File) => Promise<void>
-  onImport: (path: string) => Promise<void>
+  onImport: (photo: DiaryPhoto) => Promise<void>
 }
 
 export function GallerySection({ year, images, isAdmin, isLoading, onUpload, onImport }: Props) {

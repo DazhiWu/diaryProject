@@ -144,7 +144,7 @@ The two former global `storage.objects` policies were removed in Batch 5. Platfo
 - New uploads reserve a number with the service-role-only `reserve_yearly_image_sequence` RPC. A new year starts at 1. The database advances the counter atomically for concurrent requests and retains gaps left by a failed upload or deleted image.
 - New uploads use insert-only Storage writes. Replacements keep the same path and refresh the record timestamp. Authorized delete routes perform DB-first deletion and report any object path that still needs cleanup.
 - The annual gallery converts browser-supported JPEG, PNG, WebP, GIF, BMP, and AVIF uploads to WebP before submitting them, using the same browser compression as diary uploads. The server enforces the 12 MiB WebP limit. Canvas conversion produces a still image.
-- The administrator picker lists the selected year’s `Diary_Images` prefix in pages, with administrator-only previews. An Origin-checked import copies each selected WebP directly into the annual bucket under its reserved number; the original file remains part of the diary bucket.
+- The administrator picker lists the selected year’s `Diary_Images` prefix in ascending filename order. Each filename starts with the diary date. The browser fetches the authorized source and renders the diary date into the lower-left corner of a WebP. The Origin-checked import validates the source year and the WebP upload, then stores the rendered image under its reserved yearly number.
 - Each gallery selects images by `yearly_images.yearly_summary_id`. The media proxy resolves cached `yearly/<sequence>.webp` URLs to migrated 2025 records.
 
 ### `audio_messages`

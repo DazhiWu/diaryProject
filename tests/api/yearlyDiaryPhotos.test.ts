@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const storage = vi.hoisted(() => ({
   list: vi.fn(),
-  copy: vi.fn(async () => ({ error: null })),
+  upload: vi.fn(async () => ({ error: null })),
   download: vi.fn(),
 }))
 const database = vi.hoisted(() => ({
@@ -18,8 +18,9 @@ vi.mock('@/lib/server/supabaseAdmin', () => ({
   getSupabaseAdmin: async () => ({
     storage: {
       from: (name: string) => {
-        expect(name).toMatch(/^(Diary_Images|Summary_Images)$/)
-        return storage
+        if (name === 'Diary_Images') return { list: storage.list }
+        expect(name).toBe('Summary_Images')
+        return { upload: storage.upload }
       },
     },
     rpc: database.reserve,
@@ -37,10 +38,14 @@ const route = 'http://localhost/api/yearly-summaries/2026/images/diary'
 const context = { params: Promise.resolve({ year: '2026' }) }
 const source = '2026/20261201_1.webp'
 
-async function request(url: string, role?: AuthenticatedRole, body?: { path: string }) {
+async function request(url: string, role?: AuthenticatedRole, photo?: { path: string; mimeType?: string }) {
   const headers = new Headers({ Origin: 'http://localhost' })
   if (role) headers.set('Cookie', `diary_session=${(await createSession(role)).token}`)
-  return new Request(url, { headers, method: body ? 'POST' : 'GET', body: body && JSON.stringify(body) })
+  if (!photo) return new Request(url, { headers })
+  const body = new FormData()
+  body.set('path', photo.path)
+  body.set('file', new File(['dated WebP fixture'], 'dated.webp', { type: photo.mimeType ?? 'image/webp' }))
+  return new Request(url, { headers, method: 'POST', body })
 }
 
 describe('yearly diary photo picker', () => {
@@ -60,13 +65,15 @@ describe('yearly diary photo picker', () => {
     expect(database.reserve).not.toHaveBeenCalled()
   })
 
-  it('paginates the selected Storage folder and omits non-photo objects', async () => {
+  it('paginates the selected Storage folder from earliest to latest and omits non-photo objects', async () => {
     storage.list.mockResolvedValue({
       data: [
-        { id: 'photo', name: '20261201_1.webp' },
+        ...Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `20260101_${i}.webp` })),
         { id: 'invalid', name: '20260230_2.webp' },
+        { id: 'photo', name: '20261201_1.webp' },
+        { id: 'later', name: '20261202_1.webp' },
         { id: null, name: 'subdirectory' },
-        ...Array.from({ length: 22 }, (_, i) => ({ id: `p${i}`, name: `20260101_${i}.webp` })),
+        { id: 'next-page', name: '20261203_1.webp' },
       ],
       error: null,
     })
@@ -74,10 +81,14 @@ describe('yearly diary photo picker', () => {
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     const page = await response.json() as DiaryPhotoPage
-    expect(page.images[0]).toMatchObject({ path: source, date: '2026-12-01' })
+    expect(page.images[0].date).toBe('2026-01-01')
+    expect(page.images.at(-2)).toMatchObject({ path: source, date: '2026-12-01' })
+    expect(page.images.at(-1)?.date).toBe('2026-12-02')
     expect(page.images).toHaveLength(22)
     expect(page).toMatchObject({ previousOffset: 0, nextOffset: 48 })
-    expect(storage.list).toHaveBeenCalledWith('2026', expect.objectContaining({ limit: 25, offset: 24 }))
+    expect(storage.list).toHaveBeenCalledWith('2026', {
+      limit: 25, offset: 24, sortBy: { column: 'name', order: 'asc' },
+    })
   })
 
   it('rejects a different year before retrieving or reserving a photo', async () => {
@@ -88,7 +99,13 @@ describe('yearly diary photo picker', () => {
     expect(database.reserve).not.toHaveBeenCalled()
   })
 
-  it('copies a diary image into the selected gallery using its reserved number', async () => {
+  it('rejects imported images that are not marked as WebP', async () => {
+    expect((await POST(await request(route, 'admin', { path: source, mimeType: 'image/jpeg' }), context)).status).toBe(400)
+    expect(database.reserve).not.toHaveBeenCalled()
+    expect(storage.upload).not.toHaveBeenCalled()
+  })
+
+  it('uploads the rendered WebP into the selected gallery using its reserved number', async () => {
     database.insert.mockReturnValue({
       select: () => ({ single: async () => ({ data: { id: 4, updated_at: '2026-12-09' }, error: null }) }),
     })
@@ -96,7 +113,9 @@ describe('yearly diary photo picker', () => {
     expect(response.status).toBe(201)
     expect(await response.json()).toEqual({ id: 4, path: '2026/8.webp', updatedAt: '2026-12-09' })
     expect(database.reserve).toHaveBeenCalledWith('reserve_yearly_image_sequence', { p_summary_id: 3 })
-    expect(storage.copy).toHaveBeenCalledWith(source, '2026/8.webp', { destinationBucket: 'Summary_Images' })
+    expect(storage.upload).toHaveBeenCalledWith('2026/8.webp', expect.objectContaining({ name: 'dated.webp', type: 'image/webp' }), {
+      cacheControl: '3600', upsert: false, contentType: 'image/webp',
+    })
     expect(database.insert).toHaveBeenCalledWith(expect.objectContaining({ yearly_summary_id: 3, storage_path: '2026/8.webp' }))
   })
 })

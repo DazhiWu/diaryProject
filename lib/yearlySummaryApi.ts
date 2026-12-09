@@ -1,12 +1,13 @@
-import { compressImage } from './imageHandler'
+import { compressImage, stampPhotoDate } from './imageHandler'
 
 export interface ImportantEvent { id: string | number; startDate: string; endDate: string; description: string }
 export interface AIAnalysisOpinion { id: string | number; content: string; analysis: string; created_at?: string }
 export interface AIAnalysisSection { id: string | number; title: string; content: string; opinions: AIAnalysisOpinion[]; created_at?: string }
 export interface InvestmentImage { id: string | number; url: string; alt: string; path: string }
 export interface YearlySummary { year: string; importantEvents: ImportantEvent[]; aiAnalyses: AIAnalysisSection[]; investmentImages: InvestmentImage[] }
+export interface DiaryPhoto { path: string; date: string; url: string }
 export interface DiaryPhotoPage {
-  images: { path: string; date: string; url: string }[]
+  images: DiaryPhoto[]
   previousOffset: number | null
   nextOffset: number | null
 }
@@ -44,10 +45,14 @@ export async function fetchYearlyDiaryPhotos(year: string, offset: number, signa
   return request(`/api/yearly-summaries/${year}/images/diary?offset=${offset}`, { signal })
 }
 
-export async function importYearlyDiaryPhoto(year: string, path: string): Promise<InvestmentImage> {
+export async function importYearlyDiaryPhoto(year: string, photo: DiaryPhoto): Promise<InvestmentImage> {
+  const source = await fetch(photo.url)
+  if (!source.ok) throw new Error('无法读取日记图片')
+  const file = new File([await source.blob()], `${photo.date}.webp`, { type: 'image/webp' })
+  const form = new FormData()
+  form.set('path', photo.path)
+  form.set('file', await stampPhotoDate(file, photo.date))
   return saveInvestmentImage(year, `/api/yearly-summaries/${year}/images/diary`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
+    method: 'POST', body: form,
   })
 }

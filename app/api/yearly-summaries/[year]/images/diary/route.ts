@@ -3,14 +3,13 @@ import { NextResponse } from 'next/server'
 import { createSupabaseMediaStore } from '@/lib/server/media'
 import { assertAllowedOrigin } from '@/lib/server/origin'
 import { DIARY_BUCKET } from '@/lib/server/pathRules'
-import { readJsonBody, stringField } from '@/lib/server/requestLimits'
+import { FIELD_LIMITS, fileField, readFormDataBody, REQUEST_LIMITS, stringField } from '@/lib/server/requestLimits'
 import { HttpError, readSession, requireAdmin } from '@/lib/server/session'
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 import { createYearlyImage, yearlyDiaryPhotoDate } from '@/lib/server/yearlyImages'
 import { yearlyRouteYear } from '@/lib/server/yearlyOwnership'
 
 const PAGE_SIZE = 24
-const IMPORT_JSON_BYTES = 1024
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' }
 type Context = { params: Promise<{ year: string }> }
 
@@ -46,7 +45,7 @@ export async function GET(request: Request, { params }: Context) {
 
     const supabase = await getSupabaseAdmin()
     const { data, error } = await supabase.storage.from(DIARY_BUCKET).list(year, {
-      limit: PAGE_SIZE + 1, offset, sortBy: { column: 'name', order: 'desc' },
+      limit: PAGE_SIZE + 1, offset, sortBy: { column: 'name', order: 'asc' },
     })
     if (error) throw new Error('Diary image list failed')
     const images = data.slice(0, PAGE_SIZE).flatMap((object) => {
@@ -78,9 +77,11 @@ export async function POST(request: Request, { params }: Context) {
     await assertAllowedOrigin(request)
     requireAdmin(await readSession(request.headers.get('cookie')))
     const year = yearlyRouteYear((await params).year)
-    const body = await readJsonBody(request, IMPORT_JSON_BYTES) as { path?: unknown } | null
-    const path = stringField(body?.path, 'diary image path', { min: 1, max: 128 })
-    const result = await createYearlyImage(year, path)
+    const form = await readFormDataBody(request, REQUEST_LIMITS.imageForm)
+    const path = stringField(form.get('path'), 'diary image path', { min: 1, max: 128 })
+    yearlyDiaryPhotoDate(year, path)
+    const file = fileField(form.get('file'), { maximumBytes: FIELD_LIMITS.diaryImageBytes, mimeType: 'image/webp' })
+    const result = await createYearlyImage(year, file)
     if (!result.ok) return NextResponse.json(result, { status: 500, headers: PRIVATE_HEADERS })
     const { id, path: storedPath, updatedAt } = result
     return NextResponse.json({ id, path: storedPath, updatedAt }, { status: 201, headers: PRIVATE_HEADERS })

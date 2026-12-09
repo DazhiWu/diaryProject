@@ -3,11 +3,11 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { fetchYearlyDiaryPhotos, type DiaryPhotoPage } from '@/lib/yearlySummaryApi'
+import { fetchYearlyDiaryPhotos, type DiaryPhoto, type DiaryPhotoPage } from '@/lib/yearlySummaryApi'
 
 type Props = {
   year: string
-  onImport: (path: string) => Promise<void>
+  onImport: (photo: DiaryPhoto) => Promise<void>
   onClose: () => void
 }
 
@@ -16,7 +16,7 @@ export function DiaryPhotoPicker({ year, onImport, onClose }: Props) {
   const [retry, setRetry] = useState(0)
   const [page, setPage] = useState<DiaryPhotoPage | null>(null)
   const [failedToLoad, setFailedToLoad] = useState(false)
-  const [selected, setSelected] = useState(new Set<string>())
+  const [selected, setSelected] = useState(new Map<string, DiaryPhoto>())
   const [imported, setImported] = useState(new Set<string>())
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
 
@@ -33,27 +33,27 @@ export function DiaryPhotoPicker({ year, onImport, onClose }: Props) {
     setOffset(next)
   }
 
-  function toggle(path: string) {
+  function toggle(photo: DiaryPhoto) {
     setSelected((previous) => {
-      const next = new Set(previous)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
+      const next = new Map(previous)
+      if (next.has(photo.path)) next.delete(photo.path)
+      else next.set(photo.path, photo)
       return next
     })
   }
 
   async function importSelected() {
-    const remaining = new Set<string>()
+    const remaining = new Map<string, DiaryPhoto>()
     const saved = new Set(imported)
     const total = selected.size
     let done = 0
     setProgress({ done, total })
-    for (const path of selected) {
+    for (const photo of selected.values()) {
       try {
-        await onImport(path)
-        saved.add(path)
+        await onImport(photo)
+        saved.add(photo.path)
       } catch {
-        remaining.add(path)
+        remaining.set(photo.path, photo)
       }
       setProgress({ done: ++done, total })
     }
@@ -85,7 +85,7 @@ export function DiaryPhotoPicker({ year, onImport, onClose }: Props) {
             {page.images.map((photo) => (
               <label key={photo.path} className="relative overflow-hidden rounded-md border bg-muted has-[:checked]:ring-2 has-[:checked]:ring-primary">
                 <input type="checkbox" checked={selected.has(photo.path)} disabled={!!progress || imported.has(photo.path)}
-                  aria-label={`选择 ${photo.path.split('/')[1]}`} onChange={() => toggle(photo.path)}
+                  aria-label={`选择 ${photo.path.split('/')[1]}`} onChange={() => toggle(photo)}
                   className="absolute left-2 top-2 size-5 accent-primary" />
                 <img src={photo.url} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover" />
                 <span className="block px-2 py-1 text-xs text-muted-foreground">

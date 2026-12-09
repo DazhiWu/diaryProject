@@ -1,15 +1,11 @@
 "use client"
 
-import { useState, useEffect, useCallback } from 'react'
-import { X, ChevronLeft, ChevronRight } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { useRef, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react'
 
-type InvestmentImage = {
-  id: string | number
-  url: string
-  alt: string
-  path: string
-}
+import { cn } from '@/lib/utils'
+import type { InvestmentImage } from '@/lib/yearlySummaryApi'
 
 interface MasonryPhotoGalleryProps {
   images: InvestmentImage[]
@@ -19,197 +15,125 @@ interface MasonryPhotoGalleryProps {
 interface PhotoCardProps {
   image: InvestmentImage
   index: number
-  onClick: (index: number) => void
+  onOpen: (button: HTMLButtonElement) => void
 }
 
-interface LightboxProps {
-  images: InvestmentImage[]
-  currentIndex: number
-  isOpen: boolean
-  onClose: () => void
-  onPrevious: () => void
-  onNext: () => void
-}
-
-const PhotoCard = ({ image, index, onClick }: PhotoCardProps) => {
-  const [isLoaded, setIsLoaded] = useState(false)
-  const [isHovered, setIsHovered] = useState(false)
+function PhotoCard({ image, index, onOpen }: PhotoCardProps) {
+  const [loaded, setLoaded] = useState(false)
 
   return (
-    <div
-      className="relative group overflow-hidden rounded-lg bg-gray-100 cursor-pointer break-inside-avoid mb-4"
-      onClick={() => onClick(index)}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-    >
-      <img
-        src={image.url}
-        alt={image.alt}
-        className={cn(
-          "w-full transition-transform duration-500 ease-out",
-          isLoaded ? "opacity-100" : "opacity-0",
-          isHovered ? "scale-105" : "scale-100"
-        )}
-        onLoad={() => setIsLoaded(true)}
-        loading="lazy"
-      />
-
-      {!isLoaded && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-100">
-          <div className="w-8 h-8 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
-        </div>
-      )}
-
-      <div
-        className={cn(
-          "absolute inset-0 bg-black/60 transition-opacity duration-300 flex items-center justify-center",
-          isHovered ? "opacity-100" : "opacity-0"
-        )}
-      >
-        <span className="text-white text-sm font-medium">点击查看大图</span>
-      </div>
-    </div>
+    <button type="button" aria-label={`查看第 ${index + 1} 张年度照片`} aria-haspopup="dialog"
+      onClick={(event) => onOpen(event.currentTarget)}
+      className="group relative mb-4 block w-full break-inside-avoid overflow-hidden rounded-xl bg-muted text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+      <img src={image.url} alt={image.alt} loading="lazy" onLoad={() => setLoaded(true)}
+        className={cn('block w-full motion-safe:transition-[opacity,scale] motion-safe:duration-300 group-hover:scale-[1.03]', loaded ? 'opacity-100' : 'opacity-0')} />
+      {!loaded && <span aria-hidden="true" className="pointer-events-none absolute inset-0 bg-muted" />}
+      <span aria-hidden="true"
+        className="absolute right-3 bottom-3 rounded-full bg-black/60 p-2 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+        <Maximize2 className="size-4" />
+      </span>
+    </button>
   )
 }
 
-const Lightbox = ({
-  images,
-  currentIndex,
-  isOpen,
-  onClose,
-  onPrevious,
-  onNext
-}: LightboxProps) => {
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (!isOpen) return
+const controls = 'grid size-11 shrink-0 place-items-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
+const THUMBNAIL_COUNT = 5
 
-    if (e.key === 'Escape') {
-      onClose()
-    } else if (e.key === 'ArrowLeft') {
-      onPrevious()
-    } else if (e.key === 'ArrowRight') {
-      onNext()
-    }
-  }, [isOpen, onClose, onPrevious, onNext])
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleKeyDown])
-
-  if (!isOpen) return null
-
-  const currentImage = images[currentIndex]
-
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
-      onClick={onClose}
-    >
-      <div
-        className="relative max-w-[90vw] max-h-[90vh]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <img
-          src={currentImage.url}
-          alt={currentImage.alt}
-          className="max-w-full max-h-[85vh] object-contain rounded-lg"
-        />
-
-        <button
-          onClick={onClose}
-          className="absolute -top-12 right-0 text-white hover:text-gray-300 transition-colors"
-          aria-label="关闭"
-        >
-          <X className="w-8 h-8" />
-        </button>
-
-        {images.length > 1 && (
-          <>
-            <button
-              onClick={onPrevious}
-              className="absolute left-4 top-1/2 -translate-y-1/2 text-white hover:text-gray-300 transition-colors bg-black/50 rounded-full p-2 hover:bg-black/70"
-              aria-label="上一张"
-            >
-              <ChevronLeft className="w-8 h-8" />
-            </button>
-
-            <button
-              onClick={onNext}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-white hover:text-gray-300 transition-colors bg-black/50 rounded-full p-2 hover:bg-black/70"
-              aria-label="下一张"
-            >
-              <ChevronRight className="w-8 h-8" />
-            </button>
-          </>
-        )}
-
-        <div className="absolute -bottom-12 left-1/2 -translate-x-1/2 text-white text-sm font-medium">
-          {currentIndex + 1} / {images.length}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-const MasonryPhotoGallery = ({ images, className }: MasonryPhotoGalleryProps) => {
+function MasonryPhotoGallery({ images, className }: MasonryPhotoGalleryProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const [currentImageIndex, setCurrentImageIndex] = useState(0)
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const activeIndex = Math.min(currentIndex, images.length - 1)
+  const current = images[activeIndex]
 
-  const handleImageClick = (index: number) => {
-    setCurrentImageIndex(index)
-    setLightboxOpen(true)
+  function move(direction: number) {
+    setCurrentIndex((index) => (Math.min(index, images.length - 1) + direction + images.length) % images.length)
   }
 
-  const handleCloseLightbox = () => {
-    setLightboxOpen(false)
+  if (!current) {
+    return <p className="rounded-xl bg-muted py-16 text-center text-sm text-muted-foreground">暂无图片</p>
   }
 
-  const handlePrevious = () => {
-    setCurrentImageIndex((prev) =>
-      prev === 0 ? images.length - 1 : prev - 1
-    )
-  }
-
-  const handleNext = () => {
-    setCurrentImageIndex((prev) =>
-      prev === images.length - 1 ? 0 : prev + 1
-    )
-  }
-
-  if (images.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-16 bg-gray-50 rounded-lg">
-        <p className="text-gray-500">暂无图片</p>
-      </div>
-    )
-  }
+  const firstThumbnail = Math.max(0, Math.min(activeIndex - 2, images.length - THUMBNAIL_COUNT))
+  const thumbnails = images.slice(firstThumbnail, firstThumbnail + THUMBNAIL_COUNT)
+  const hasMultiplePhotos = images.length > 1
 
   return (
-    <div className={cn("space-y-4", className)}>
-      <Lightbox
-        images={images}
-        currentIndex={currentImageIndex}
-        isOpen={lightboxOpen}
-        onClose={handleCloseLightbox}
-        onPrevious={handlePrevious}
-        onNext={handleNext}
-      />
-
+    <div className={cn('space-y-4', className)}>
       <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
         {images.map((image, index) => (
-          <PhotoCard
-            key={image.id}
-            image={image}
-            index={index}
-            onClick={handleImageClick}
-          />
+          <PhotoCard key={image.id} image={image} index={index} onOpen={(button) => {
+            trigger.current = button
+            setCurrentIndex(index)
+            setLightboxOpen(true)
+          }} />
         ))}
       </div>
+      <p className="mt-6 text-center text-sm text-muted-foreground">共 {images.length} 张照片</p>
 
-      <div className="text-center text-sm text-gray-500 mt-6">
-        共 {images.length} 张照片
-      </div>
+      <Dialog.Root open={lightboxOpen} onOpenChange={setLightboxOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-[#080a0f]/85 backdrop-blur-md motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0" />
+          <Dialog.Content aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              if (trigger.current?.isConnected) {
+                event.preventDefault()
+                trigger.current.focus()
+              }
+            }}
+            onKeyDown={(event) => {
+              if (hasMultiplePhotos && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                event.preventDefault()
+                move(event.key === 'ArrowLeft' ? -1 : 1)
+              }
+            }}
+            className="fixed top-1/2 left-1/2 z-50 flex h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#16191f]! bg-none! text-white shadow-2xl! sm:h-[min(90dvh,56rem)] sm:w-[calc(100%-3rem)] sm:rounded-3xl">
+            <header className="flex items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <Dialog.Title className="text-sm font-semibold tracking-wide sm:text-base">年度照片</Dialog.Title>
+                <span aria-live="polite" className="text-xs tabular-nums text-white/65">{activeIndex + 1} / {images.length}</span>
+              </div>
+              <Dialog.Close className={controls} aria-label="关闭大图">
+                <X className="size-5" aria-hidden="true" />
+              </Dialog.Close>
+            </header>
+
+            <div className="relative min-h-0 flex-1 overflow-hidden border-y border-white/8 bg-[#0b0d11]">
+              <img key={current.id} src={current.url} alt={current.alt}
+                className="absolute inset-0 size-full object-contain p-2 sm:px-16 sm:py-3" />
+              {hasMultiplePhotos && <>
+                <button type="button" className={cn(controls, 'absolute top-1/2 left-2 -translate-y-1/2 sm:left-3')}
+                  onClick={() => move(-1)} aria-label="上一张">
+                  <ChevronLeft className="size-5" aria-hidden="true" />
+                </button>
+                <button type="button" className={cn(controls, 'absolute top-1/2 right-2 -translate-y-1/2 sm:right-3')}
+                  onClick={() => move(1)} aria-label="下一张">
+                  <ChevronRight className="size-5" aria-hidden="true" />
+                </button>
+              </>}
+            </div>
+
+            {hasMultiplePhotos && (
+              <nav aria-label="照片缩略图" className="flex shrink-0 justify-center gap-2 px-3 py-3 sm:gap-3">
+                {thumbnails.map((photo, position) => {
+                  const index = firstThumbnail + position
+                  return (
+                    <button key={photo.id} type="button" aria-label={`切换到第 ${index + 1} 张`}
+                      aria-current={index === activeIndex ? 'true' : undefined}
+                      onClick={() => setCurrentIndex(index)}
+                      className={cn(
+                        'h-11 w-12 min-w-0 overflow-hidden rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:h-14 sm:w-20',
+                        index === activeIndex ? 'border-white ring-1 ring-white' : 'border-white/15 opacity-65 hover:opacity-100',
+                      )}>
+                      <img src={photo.url} alt="" className="size-full object-cover" />
+                    </button>
+                  )
+                })}
+              </nav>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }

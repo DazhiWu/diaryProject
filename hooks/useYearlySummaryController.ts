@@ -17,6 +17,7 @@ import {
   updateAIAnalysisSection,
   updateImportantEvent,
   type AIAnalysisSection,
+  type DiaryPhoto,
   type ImportantEvent,
   type InvestmentImage,
   type YearlySummary,
@@ -114,8 +115,8 @@ export function useYearlySummaryController(year: string) {
     }
   }
 
-  async function importDiaryImage(path: string) {
-    appendImage(await importYearlyDiaryPhoto(year, path))
+  async function importDiaryImage(photo: DiaryPhoto) {
+    appendImage(await importYearlyDiaryPhoto(year, photo))
   }
 
   return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage }
