@@ -48,7 +48,7 @@ The application assumes one diary per date and handles PostgreSQL `23505`; produ
 
 Production foreign keys from events, sections, and images to `yearly_summaries`, and from opinions to sections, all use `ON DELETE CASCADE`.
 
-Application mutations resolve the URL year to `yearly_summaries.id` and scope every event, section, opinion, and image lookup to that ownership chain. A missing year or wrong-year child ID returns `404` before any database or Storage mutation.
+Application mutations resolve the URL year to `yearly_summaries.id` and scope every event, section, opinion, and image lookup to that ownership chain. The first administrator creation of an event or analysis section, or the first image upload, ensures the parent year exists. Existing-item mutations return `404` for a missing year or wrong-year child ID before any database or Storage mutation.
 
 ### Other production tables
 
@@ -140,8 +140,8 @@ The two former global `storage.objects` policies were removed in Batch 5. Platfo
 
 ### `2025_Summary_Images`
 
-- Yearly images use `yearly/<sequence>.webp`, where the server selects an unused numeric sequence.
-- Relative paths are stored in `yearly_images.storage_path`.
+- Yearly images across years share this bucket. New uploads use `yearly/<sequence>.webp` with a server-generated numeric sequence and insert-only storage semantics.
+- Relative paths are stored in `yearly_images.storage_path`. Each gallery selects images by `yearly_images.yearly_summary_id`.
 - Replacing an image uploads a new object and updates the database reference through the authorized API.
 - Authorized delete routes perform DB-first deletion and report any object path that still needs cleanup.
 

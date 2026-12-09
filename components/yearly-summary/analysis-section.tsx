@@ -5,6 +5,7 @@ import type { AIAnalysisSection } from '@/lib/yearlySummaryApi'
 
 type Props = {
   analyses: AIAnalysisSection[]
+  useLegacyLayout: boolean
   isAdmin: boolean
   viewMode: 'card' | 'screen'
   selectedAnalysisId: string | number | null
@@ -17,8 +18,9 @@ type Props = {
   onDelete: (id: number) => void
 }
 
-export function AnalysisSection({ analyses, isAdmin, viewMode, selectedAnalysisId, selectedOpinionId, onViewModeChange, onAnalysisSelect, onOpinionSelect, onAdd, onEdit, onDelete }: Props) {
-  const screenAnalyses = analyses.slice(1, -1)
+export function AnalysisSection({ analyses, useLegacyLayout, isAdmin, viewMode, selectedAnalysisId, selectedOpinionId, onViewModeChange, onAnalysisSelect, onOpinionSelect, onAdd, onEdit, onDelete }: Props) {
+  const screenAnalyses = useLegacyLayout ? analyses.slice(1, -1) : analyses
+  const screenTitle = (title: string) => useLegacyLayout && title.length > 2 ? title.substring(2) : title
 
   return (
     <Card className="p-6">
@@ -68,11 +70,11 @@ export function AnalysisSection({ analyses, isAdmin, viewMode, selectedAnalysisI
                 <div className="mb-8"><div className="flex flex-wrap gap-2 justify-center">
                   {screenAnalyses.map((item) => (
                     <Button key={item.id} variant={selectedAnalysisId === item.id ? 'default' : 'outline'} onClick={() => onAnalysisSelect(item)} className="px-4 py-2 bg-orange-800/50 hover:bg-orange-700/50 text-white border-orange-600/50">
-                      {item.title.length > 2 ? item.title.substring(2) : item.title}
+                      {screenTitle(item.title)}
                     </Button>
                   ))}
                 </div></div>
-                <h3 className="text-4xl font-bold text-center text-orange-200 mb-8">{analysis.title.length > 2 ? analysis.title.substring(2) : analysis.title}</h3>
+                <h3 className="text-4xl font-bold text-center text-orange-200 mb-8">{screenTitle(analysis.title)}</h3>
                 <div className="flex-1 flex items-center justify-center text-center text-orange-100 text-lg leading-relaxed mb-8 px-8">
                   {selectedOpinionId ? analysis.opinions.find((opinion) => opinion.id === selectedOpinionId)?.analysis || '' : analysis.opinions[0]?.analysis || analysis.content}
                 </div>

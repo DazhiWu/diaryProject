@@ -11,11 +11,12 @@ import { EditorDialogs } from './yearly-summary/editor-dialogs'
 import { EventsSection } from './yearly-summary/events-section'
 import { GallerySection } from './yearly-summary/gallery-section'
 
-const AVAILABLE_YEARS = ['2024', '2025']
+const AVAILABLE_YEARS = ['2024', '2025', '2026']
 const EMPTY_ANALYSIS_FORM: AnalysisForm = { title: '', content: '', opinions: [{ id: '', content: '', analysis: '' }] }
 
 const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [selectedYear, setSelectedYear] = useState('2024')
+  const useLegacyAnalysisLayout = selectedYear === '2024' || selectedYear === '2025'
   const { isAdmin } = useAuth()
   const { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage } = useYearlySummaryController(selectedYear)
   const [eventViewMode, setEventViewMode] = useState<'list' | 'timeline'>('timeline')
@@ -30,10 +31,10 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [analysisForm, setAnalysisForm] = useState<AnalysisForm>(EMPTY_ANALYSIS_FORM)
 
   useEffect(() => {
-    const first = summary.aiAnalyses.slice(1, -1)[0]
+    const first = useLegacyAnalysisLayout ? summary.aiAnalyses.slice(1, -1)[0] : summary.aiAnalyses[0]
     setSelectedAnalysisId(first?.id ?? null)
     setSelectedOpinionId(first?.opinions[0]?.id ?? null)
-  }, [selectedYear, summary.aiAnalyses])
+  }, [selectedYear, summary.aiAnalyses, useLegacyAnalysisLayout])
 
   const openNewEvent = () => {
     const initialDate = `${selectedYear}-01-01`
@@ -79,7 +80,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
 
     <h1 className="text-3xl font-bold text-center">{selectedYear}年度总结</h1>
     {isLoading ? <div className="flex justify-center items-center py-8"><div className="flex flex-col items-center gap-2"><div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" /><p className="text-muted-foreground">加载数据中...</p></div></div> : <>
-      <AnalysisSection analyses={summary.aiAnalyses} isAdmin={isAdmin} viewMode={analysisViewMode} selectedAnalysisId={selectedAnalysisId} selectedOpinionId={selectedOpinionId} onViewModeChange={setAnalysisViewMode} onAnalysisSelect={selectAnalysis} onOpinionSelect={setSelectedOpinionId} onAdd={openNewAnalysis} onEdit={openAnalysis} onDelete={(id) => void removeAnalysis(id)} />
+      <AnalysisSection analyses={summary.aiAnalyses} useLegacyLayout={useLegacyAnalysisLayout} isAdmin={isAdmin} viewMode={analysisViewMode} selectedAnalysisId={selectedAnalysisId} selectedOpinionId={selectedOpinionId} onViewModeChange={setAnalysisViewMode} onAnalysisSelect={selectAnalysis} onOpinionSelect={setSelectedOpinionId} onAdd={openNewAnalysis} onEdit={openAnalysis} onDelete={(id) => void removeAnalysis(id)} />
       <EventsSection events={summary.importantEvents} isAdmin={isAdmin} viewMode={eventViewMode} onViewModeChange={setEventViewMode} onAdd={openNewEvent} onEdit={openEvent} onDelete={(id) => void removeEvent(id)} />
       {selectedYear !== '2024' && <GallerySection images={summary.investmentImages} isAdmin={isAdmin} isLoading={isImagesLoading} onUpload={(event) => { const file = event.target.files?.[0]; if (file) { void uploadImage(file); event.target.value = '' } }} />}
     </>}
