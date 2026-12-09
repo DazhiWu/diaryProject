@@ -27,7 +27,10 @@ describe('media path rules', () => {
   })
 
   it('accepts strict yearly and root-level MP3 paths', () => {
-    expect(parseYearlyImagePath('yearly/123.webp')).toEqual({ sequence: 123 })
+    expect(parseYearlyImagePath('yearly/123.webp')).toEqual({ year: null, sequence: 123, bucket: '2025_Summary_Images' })
+    expect(parseYearlyImagePath('2026/1.webp')).toEqual({ year: '2026', sequence: 1, bucket: 'Summary_Images' })
+    expect(() => parseYearlyImagePath('2026/.emptyFolderPlaceholder')).toThrow()
+    expect(() => parseYearlyImagePath('2026/0.webp')).toThrow()
     expect(parseAudioPath('recording.mp3')).toEqual({ path: 'recording.mp3' })
   })
 

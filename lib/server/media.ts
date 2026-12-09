@@ -2,11 +2,10 @@ import 'server-only'
 
 import { requireServerEnv } from '@/lib/server/env'
 import { HttpError, type Role } from '@/lib/server/session'
-import { parseAudioPath, parseDiaryImagePath, parseSingleRange, parseYearlyImagePath } from '@/lib/server/pathRules'
+import { parseAudioPath, parseDiaryImagePath, parseSingleRange, parseYearlyImagePath, YEARLY_BUCKET } from '@/lib/server/pathRules'
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 
 const DIARY_BUCKET = '2024To2025_diary_images'
-const YEARLY_BUCKET = '2025_Summary_Images'
 const AUDIO_BUCKET = 'audio_messages'
 
 type Range = { start: number; end: number; length: number }
@@ -61,9 +60,13 @@ export async function diaryMedia(request: Request, role: Role, store: MediaStore
 export async function yearlyMedia(request: Request, _role: Role, store: MediaStore): Promise<Response> {
   try {
     const path = requestedPath(request)
-    parseYearlyImagePath(path)
-    if (!await store.yearlyOwner(path)) throw new HttpError(404, 'Media not found')
-    return imageResponse(await store.download(YEARLY_BUCKET, path, null))
+    const { year, sequence, bucket } = parseYearlyImagePath(path)
+    if (await store.yearlyOwner(path)) return imageResponse(await store.download(bucket, path, null))
+    if (year === null) {
+      const migratedPath = `2025/${sequence}.webp`
+      if (await store.yearlyOwner(migratedPath)) return imageResponse(await store.download(YEARLY_BUCKET, migratedPath, null))
+    }
+    throw new HttpError(404, 'Media not found')
   } catch (error) { return responseFor(error) }
 }
 

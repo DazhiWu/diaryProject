@@ -5,7 +5,6 @@ import { assertDiaryImagePathMatchesDate, parseAudioPath as parseStrictAudioPath
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 
 export const DIARY_BUCKET = '2024To2025_diary_images'
-export const YEARLY_BUCKET = '2025_Summary_Images'
 export const AUDIO_BUCKET = 'audio_messages'
 
 export type MutationResult = { databaseDeleted: boolean; storageDeleted: boolean; residualPaths: string[] }
@@ -36,9 +35,9 @@ export function diaryImagePath(date: string, sequence: number): string {
   return path
 }
 
-export function yearlyImagePath(sequence: number): string {
-  if (!Number.isSafeInteger(sequence) || sequence < 1) throw new HttpError(400, 'Invalid yearly image')
-  return `yearly/${sequence}.webp`
+export function yearlyImagePath(year: string, sequence: number): string {
+  if (!/^\d{4}$/u.test(year) || !Number.isSafeInteger(sequence) || sequence < 1) throw new HttpError(400, 'Invalid yearly image')
+  return `${year}/${sequence}.webp`
 }
 
 export async function createDiaryImage(

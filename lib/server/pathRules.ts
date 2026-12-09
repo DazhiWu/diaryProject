@@ -3,7 +3,7 @@ import 'server-only'
 import { HttpError } from '@/lib/server/session'
 
 const diaryImagePattern = /^(\d{4})\/(\d{8})_(\d+)\.webp$/u
-const yearlyImagePattern = /^yearly\/([1-9]\d*)\.webp$/u
+const yearlyImagePattern = /^(yearly|\d{4})\/([1-9]\d*)\.webp$/u
 const audioPattern = /^([^/\\?%#]+\.mp3)$/u
 
 function invalidPath(): never {
@@ -34,11 +34,16 @@ export function assertDiaryImagePathMatchesDate(path: string, diaryDate: string)
   if (parsed.date !== diaryDate) invalidPath()
 }
 
-export function parseYearlyImagePath(path: string): { sequence: number } {
+export const YEARLY_BUCKET = 'Summary_Images'
+const LEGACY_YEARLY_BUCKET = '2025_Summary_Images'
+
+export function parseYearlyImagePath(path: string): { year: string | null; sequence: number; bucket: string } {
   assertSafePath(path)
   const match = yearlyImagePattern.exec(path)
-  if (!match || !Number.isSafeInteger(Number(match[1]))) invalidPath()
-  return { sequence: Number(match[1]) }
+  if (!match || !Number.isSafeInteger(Number(match[2]))) invalidPath()
+  const [, directory, sequence] = match
+  const year = directory === 'yearly' ? null : directory
+  return { year, sequence: Number(sequence), bucket: year ? YEARLY_BUCKET : LEGACY_YEARLY_BUCKET }
 }
 
 export function parseAudioPath(path: string): { path: string } {

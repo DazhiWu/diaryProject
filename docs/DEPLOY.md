@@ -186,6 +186,13 @@ Cloudflare variables are plain configuration values; secrets are encrypted runti
 9. Inspect build/deploy logs; plain Next.js success is not Worker verification.
 10. Complete the checks below on the Worker URL and any custom domain.
 
+### Yearly gallery storage cutover
+
+1. Create the private `Summary_Images` bucket and copy the legacy `2025_Summary_Images/yearly/` objects to `Summary_Images/2025/` through the Storage API. Verify each copy and initialize the `2026/` prefix with the Storage dashboard folder marker.
+2. Apply `20261209140225_yearly_image_sequence.sql` immediately before deploying the compatible Worker. It initializes per-year counters and permits only year-prefixed paths for future writes. Keep the source objects available while the existing 2025 records still point to them.
+3. After the Worker is live, verify matching source and destination objects and apply `20261209140233_cutover_yearly_image_paths.sql`. It checks the copies and updates the 2025 references in one transaction.
+4. Exercise the public gallery and media proxy, including an old URL. Remove the verified duplicate objects through the Storage API and then delete the empty legacy bucket. A Worker from before this cutover expects the retired bucket and path format.
+
 ### Local direct deployment
 
 1. Confirm the knowledge-index migration and the ModelScope daily-quota migration are applied to the intended Supabase project before deploying source that includes ModelScope routes.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   audioMedia,
@@ -64,6 +64,18 @@ describe('media proxies', () => {
 
   it('allows a guest to read an owned yearly image', async () => {
     expect((await yearlyMedia(request('/api/media/yearly?path=yearly%2F1.webp'), 'guest', store)).status).toBe(200)
+  })
+
+  it.each(['2025/3.webp', 'yearly/3.webp'])('serves %s from the migrated bucket after its reference moves', async (path) => {
+    const download = vi.fn(store.download)
+    const migratedStore = {
+      ...store,
+      download,
+      yearlyOwner: async (path: string) => path === '2025/3.webp' ? { id: 3 } : null,
+    }
+    const response = await yearlyMedia(request(`/api/media/yearly?path=${encodeURIComponent(path)}`), 'guest', migratedStore)
+    expect(response.status).toBe(200)
+    expect(download).toHaveBeenCalledWith('Summary_Images', '2025/3.webp', null)
   })
 
   it('requires admin for audio and forwards a valid audio range without buffering', async () => {

@@ -40,11 +40,11 @@ The application assumes one diary per date and handles PostgreSQL `23505`; produ
 
 ### Yearly summaries
 
-- `yearly_summaries`: integer primary key, unique required `year VARCHAR`, created/updated timestamps.
+- `yearly_summaries`: integer primary key, unique required `year VARCHAR`, created/updated timestamps, and `last_image_sequence bigint` for atomic per-year upload numbering.
 - `important_events`: integer primary key; required summary ID, start/end dates, description; indexed summary ID.
 - `ai_analysis_sections`: integer primary key; required summary ID, title, content; indexed summary ID.
 - `ai_analysis_opinions`: integer primary key; required section ID, content, analysis; indexed section ID.
-- `yearly_images`: integer primary key; required summary ID, optional `storage_path`, required legacy `alt`, timestamps; indexed summary ID.
+- `yearly_images`: integer primary key, required summary ID, required unique `storage_path`, required legacy `alt`, and timestamps. The summary ID is indexed. A trigger enforces that the path directory matches the summary year.
 
 Production foreign keys from events, sections, and images to `yearly_summaries`, and from opinions to sections, all use `ON DELETE CASCADE`.
 
@@ -138,12 +138,12 @@ The two former global `storage.objects` policies were removed in Batch 5. Platfo
 - Upload uses `upsert: false`; a duplicate path fails instead of overwriting.
 - Authorized diary replace/delete routes perform Storage cleanup and report residual paths when cleanup fails.
 
-### `2025_Summary_Images`
+### `Summary_Images`
 
-- Yearly images across years share this bucket. New uploads use `yearly/<sequence>.webp` with a server-generated numeric sequence and insert-only storage semantics.
-- Relative paths are stored in `yearly_images.storage_path`. Each gallery selects images by `yearly_images.yearly_summary_id`.
-- Replacing an image uploads a new object and updates the database reference through the authorized API.
-- Authorized delete routes perform DB-first deletion and report any object path that still needs cleanup.
+- All yearly photos share this private bucket. Storage paths use `<year>/<sequence>.webp`. The 2025 migration preserves the existing filenames under `2025/`. An empty-folder marker initializes `2026/` and has no gallery record.
+- New uploads reserve a number with the service-role-only `reserve_yearly_image_sequence` RPC. A new year starts at 1. The database advances the counter atomically for concurrent requests and retains gaps left by a failed upload or deleted image.
+- New uploads use insert-only Storage writes. Replacements keep the same path and refresh the record timestamp. Authorized delete routes perform DB-first deletion and report any object path that still needs cleanup.
+- Each gallery selects images by `yearly_images.yearly_summary_id`. The media proxy resolves cached `yearly/<sequence>.webp` URLs to migrated 2025 records.
 
 ### `audio_messages`
 
