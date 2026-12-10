@@ -54,7 +54,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ yea
     const [events, sections, images] = await Promise.all([
       supabase.from('important_events').select('*').eq('yearly_summary_id', summaryId).order('start_date'),
       supabase.from('ai_analysis_sections').select('*, ai_analysis_opinions(*)').eq('yearly_summary_id', summaryId).order('created_at'),
-      supabase.from('yearly_images').select('*').eq('yearly_summary_id', summaryId).order('created_at'),
+      supabase.from('yearly_images').select('id,storage_path,updated_at').eq('yearly_summary_id', summaryId).order('created_at').order('id'),
     ])
     if (events.error || sections.error || images.error) throw new Error('Yearly summary query failed')
     return NextResponse.json({

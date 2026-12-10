@@ -6,11 +6,7 @@ export interface AIAnalysisSection { id: string | number; title: string; content
 export interface InvestmentImage { id: string | number; url: string; alt: string; path: string }
 export interface YearlySummary { year: string; importantEvents: ImportantEvent[]; aiAnalyses: AIAnalysisSection[]; investmentImages: InvestmentImage[] }
 export interface DiaryPhoto { path: string; date: string; url: string }
-export interface DiaryPhotoPage {
-  images: DiaryPhoto[]
-  previousOffset: number | null
-  nextOffset: number | null
-}
+export interface ManagedYearlyImage extends InvestmentImage { date: string | null; sourcePath: string | null }
 
 const cache: Record<string, YearlySummary | null> = {}
 async function request<T>(path: string, init?: RequestInit): Promise<T> { const response = await fetch(path, init); if (!response.ok) { const body = await response.json().catch(() => null) as { error?: string } | null; throw new Error(body?.error ?? 'Yearly summary request failed') }; return response.status === 204 ? undefined as T : response.json() as Promise<T> }
@@ -35,14 +31,28 @@ async function saveInvestmentImage(year: string, url: string, options: RequestIn
   }
 }
 
-export async function addInvestmentImage(year: string, file: File): Promise<InvestmentImage> {
+export async function addInvestmentImage(year: string, file: File, date?: string, uploadToken?: string): Promise<InvestmentImage> {
   const form = new FormData()
-  form.set('file', await compressImage(file))
+  form.set('file', date ? await stampPhotoDate(file, date) : await compressImage(file))
+  if (date) form.set('date', date)
+  if (uploadToken) form.set('uploadToken', uploadToken)
   return saveInvestmentImage(year, `/api/yearly-summaries/${year}/images`, { method: 'POST', body: form })
 }
 
-export async function fetchYearlyDiaryPhotos(year: string, offset: number, signal: AbortSignal): Promise<DiaryPhotoPage> {
-  return request(`/api/yearly-summaries/${year}/images/diary?offset=${offset}`, { signal })
+export async function fetchYearlyDiaryPhotos(year: string, signal: AbortSignal): Promise<DiaryPhoto[]> {
+  return request(`/api/yearly-summaries/${year}/images/diary`, { signal })
+}
+
+export async function fetchManagedYearlyPhotos(year: string): Promise<ManagedYearlyImage[]> {
+  return request(`/api/yearly-summaries/${year}/images`)
+}
+
+export async function deleteInvestmentImage(year: string, id: number | string): Promise<{ databaseDeleted: boolean; storageDeleted: boolean; residualPaths: string[] }> {
+  const result = await request<{ databaseDeleted: boolean; storageDeleted: boolean; residualPaths: string[] }>(
+    `/api/yearly-summaries/${year}/images/${id}`, { method: 'DELETE' },
+  )
+  clear(year)
+  return result
 }
 
 export async function importYearlyDiaryPhoto(year: string, photo: DiaryPhoto): Promise<InvestmentImage> {

@@ -8,6 +8,7 @@ const storage = vi.hoisted(() => ({
 const database = vi.hoisted(() => ({
   reserve: vi.fn(async () => ({ data: 8, error: null })),
   insert: vi.fn(),
+  lookup: vi.fn(),
 }))
 
 vi.mock('@/lib/server/media', () => ({
@@ -26,24 +27,27 @@ vi.mock('@/lib/server/supabaseAdmin', () => ({
     rpc: database.reserve,
     from: (table: string) => table === 'yearly_summaries'
       ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 3 }, error: null }) }) }) }
-      : { insert: database.insert },
+      : { insert: database.insert, select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: database.lookup }) }) }) },
   }),
 }))
 
 import { GET, POST } from '@/app/api/yearly-summaries/[year]/images/diary/route'
+import { POST as upload } from '@/app/api/yearly-summaries/[year]/images/route'
 import { createSession, type AuthenticatedRole } from '@/lib/server/session'
-import type { DiaryPhotoPage } from '@/lib/yearlySummaryApi'
+import type { DiaryPhoto } from '@/lib/yearlySummaryApi'
 
 const route = 'http://localhost/api/yearly-summaries/2026/images/diary'
 const context = { params: Promise.resolve({ year: '2026' }) }
 const source = '2026/20261201_1.webp'
 
-async function request(url: string, role?: AuthenticatedRole, photo?: { path: string; mimeType?: string }) {
+async function request(url: string, role?: AuthenticatedRole, photo?: { path?: string; mimeType?: string; date?: string; uploadToken?: string }) {
   const headers = new Headers({ Origin: 'http://localhost' })
   if (role) headers.set('Cookie', `diary_session=${(await createSession(role)).token}`)
   if (!photo) return new Request(url, { headers })
   const body = new FormData()
-  body.set('path', photo.path)
+  if (photo.path) body.set('path', photo.path)
+  if (photo.date) body.set('date', photo.date)
+  if (photo.uploadToken) body.set('uploadToken', photo.uploadToken)
   body.set('file', new File(['dated WebP fixture'], 'dated.webp', { type: photo.mimeType ?? 'image/webp' }))
   return new Request(url, { headers, method: 'POST', body })
 }
@@ -51,6 +55,7 @@ async function request(url: string, role?: AuthenticatedRole, photo?: { path: st
 describe('yearly diary photo picker', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    database.lookup.mockResolvedValue({ data: null, error: null })
     vi.stubEnv('SESSION_SECRET', 'a'.repeat(32))
     vi.stubEnv('SESSION_VERSION', '1')
   })
@@ -65,7 +70,7 @@ describe('yearly diary photo picker', () => {
     expect(database.reserve).not.toHaveBeenCalled()
   })
 
-  it('paginates the selected Storage folder from earliest to latest and omits non-photo objects', async () => {
+  it('lists the selected Storage folder from earliest to latest and omits non-photo objects', async () => {
     storage.list.mockResolvedValue({
       data: [
         ...Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, name: `20260101_${i}.webp` })),
@@ -77,17 +82,16 @@ describe('yearly diary photo picker', () => {
       ],
       error: null,
     })
-    const response = await GET(await request(`${route}?offset=24`, 'admin'), context)
+    const response = await GET(await request(route, 'admin'), context)
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('private, no-store')
-    const page = await response.json() as DiaryPhotoPage
-    expect(page.images[0].date).toBe('2026-01-01')
-    expect(page.images.at(-2)).toMatchObject({ path: source, date: '2026-12-01' })
-    expect(page.images.at(-1)?.date).toBe('2026-12-02')
-    expect(page.images).toHaveLength(22)
-    expect(page).toMatchObject({ previousOffset: 0, nextOffset: 48 })
+    const photos = await response.json() as DiaryPhoto[]
+    expect(photos[0].date).toBe('2026-01-01')
+    expect(photos.at(-3)).toMatchObject({ path: source, date: '2026-12-01' })
+    expect(photos.at(-1)?.date).toBe('2026-12-03')
+    expect(photos).toHaveLength(23)
     expect(storage.list).toHaveBeenCalledWith('2026', {
-      limit: 25, offset: 24, sortBy: { column: 'name', order: 'asc' },
+      limit: 1000, offset: 0, sortBy: { column: 'name', order: 'asc' },
     })
   })
 
@@ -116,6 +120,28 @@ describe('yearly diary photo picker', () => {
     expect(storage.upload).toHaveBeenCalledWith('2026/8.webp', expect.objectContaining({ name: 'dated.webp', type: 'image/webp' }), {
       cacheControl: '3600', upsert: false, contentType: 'image/webp',
     })
-    expect(database.insert).toHaveBeenCalledWith(expect.objectContaining({ yearly_summary_id: 3, storage_path: '2026/8.webp' }))
+    expect(database.insert).toHaveBeenCalledWith(expect.objectContaining({
+      yearly_summary_id: 3, storage_path: '2026/8.webp', source_diary_path: source, photo_date: '2026-12-01',
+    }))
+  })
+
+  it('returns the existing gallery image when an import is retried', async () => {
+    database.lookup.mockResolvedValue({ data: { id: 4, storage_path: '2026/8.webp', updated_at: '2026-12-09' }, error: null })
+    const response = await POST(await request(route, 'admin', { path: source }), context)
+    expect((await response.json())).toMatchObject({ id: 4, path: '2026/8.webp' })
+    expect(database.reserve).not.toHaveBeenCalled()
+    expect(storage.upload).not.toHaveBeenCalled()
+  })
+
+  it('keeps the shared manual date and retry token without linking the upload to a diary', async () => {
+    const uploadToken = '9ee82f80-9870-4a64-b843-dbbe6be62fac'
+    database.insert.mockReturnValue({
+      select: () => ({ single: async () => ({ data: { id: 4, updated_at: null }, error: null }) }),
+    })
+    const response = await upload(await request(route.replace(/\/diary$/u, ''), 'admin', { date: '2026-08-20', uploadToken }), context)
+    expect(response.status).toBe(201)
+    expect(database.insert).toHaveBeenCalledWith(expect.objectContaining({
+      source_diary_path: null, photo_date: '2026-08-20', upload_token: uploadToken,
+    }))
   })
 })

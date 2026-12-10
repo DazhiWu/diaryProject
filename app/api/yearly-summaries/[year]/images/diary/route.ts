@@ -9,7 +9,8 @@ import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 import { createYearlyImage, yearlyDiaryPhotoDate } from '@/lib/server/yearlyImages'
 import { yearlyRouteYear } from '@/lib/server/yearlyOwnership'
 
-const PAGE_SIZE = 24
+const STORAGE_PAGE_SIZE = 1000
+const LEGACY_PAGE_SIZE = 24
 const PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' }
 type Context = { params: Promise<{ year: string }> }
 
@@ -37,36 +38,42 @@ export async function GET(request: Request, { params }: Context) {
         headers: { ...PRIVATE_HEADERS, 'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff' },
       })
     }
-    const offsetText = searchParams.get('offset') ?? '0'
-    const offset = Number(offsetText)
-    if (paths.length || !/^\d+$/u.test(offsetText) || !Number.isSafeInteger(offset + PAGE_SIZE)) {
+    if (paths.length) throw new HttpError(400, 'Invalid diary image path')
+    const offsetText = searchParams.get('offset')
+    const legacyOffset = Number(offsetText)
+    if (offsetText !== null && (!/^\d+$/u.test(offsetText) || !Number.isSafeInteger(legacyOffset + LEGACY_PAGE_SIZE))) {
       throw new HttpError(400, 'Invalid diary image page')
     }
 
     const supabase = await getSupabaseAdmin()
-    const { data, error } = await supabase.storage.from(DIARY_BUCKET).list(year, {
-      limit: PAGE_SIZE + 1, offset, sortBy: { column: 'name', order: 'asc' },
-    })
-    if (error) throw new Error('Diary image list failed')
-    const images = data.slice(0, PAGE_SIZE).flatMap((object) => {
-      if (!object.id || !/^[0-9]{8}_[0-9]+[.]webp$/u.test(object.name)) return []
-      const path = `${year}/${object.name}`
-      try {
-        const date = yearlyDiaryPhotoDate(year, path)
-        return [{ path, date, url: `/api/yearly-summaries/${year}/images/diary?path=${encodeURIComponent(path)}` }]
-      } catch (error) {
-        if (error instanceof HttpError) return []
-        throw error
+    const bucket = supabase.storage.from(DIARY_BUCKET)
+    const images = []
+    for (let offset = 0; ; offset += STORAGE_PAGE_SIZE) {
+      const { data, error } = await bucket.list(year, {
+        limit: STORAGE_PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' },
+      })
+      if (error) throw new Error('Diary image list failed')
+      for (const object of data) {
+        if (!object.id || !/^[0-9]{8}_[0-9]+[.]webp$/u.test(object.name)) continue
+        const path = `${year}/${object.name}`
+        try {
+          const date = yearlyDiaryPhotoDate(year, path)
+          images.push({ path, date, url: `/api/yearly-summaries/${year}/images/diary?path=${encodeURIComponent(path)}` })
+        } catch (error) {
+          if (!(error instanceof HttpError)) throw error
+        }
       }
-    })
-    return NextResponse.json(
-      {
-        images,
-        previousOffset: offset ? Math.max(0, offset - PAGE_SIZE) : null,
-        nextOffset: data.length > PAGE_SIZE ? offset + PAGE_SIZE : null,
-      },
-      { headers: PRIVATE_HEADERS },
-    )
+      if (data.length < STORAGE_PAGE_SIZE) break
+    }
+    if (offsetText !== null) {
+      const next = legacyOffset + LEGACY_PAGE_SIZE
+      return NextResponse.json({
+        images: images.slice(legacyOffset, next),
+        previousOffset: legacyOffset ? Math.max(0, legacyOffset - LEGACY_PAGE_SIZE) : null,
+        nextOffset: images.length > next ? next : null,
+      }, { headers: PRIVATE_HEADERS })
+    }
+    return NextResponse.json(images, { headers: PRIVATE_HEADERS })
   } catch (error) {
     return responseFor(error)
   }
@@ -79,9 +86,9 @@ export async function POST(request: Request, { params }: Context) {
     const year = yearlyRouteYear((await params).year)
     const form = await readFormDataBody(request, REQUEST_LIMITS.imageForm)
     const path = stringField(form.get('path'), 'diary image path', { min: 1, max: 128 })
-    yearlyDiaryPhotoDate(year, path)
+    const photoDate = yearlyDiaryPhotoDate(year, path)
     const file = fileField(form.get('file'), { maximumBytes: FIELD_LIMITS.diaryImageBytes, mimeType: 'image/webp' })
-    const result = await createYearlyImage(year, file)
+    const result = await createYearlyImage(year, file, { photoDate, sourcePath: path })
     if (!result.ok) return NextResponse.json(result, { status: 500, headers: PRIVATE_HEADERS })
     const { id, path: storedPath, updatedAt } = result
     return NextResponse.json({ id, path: storedPath, updatedAt }, { status: 201, headers: PRIVATE_HEADERS })

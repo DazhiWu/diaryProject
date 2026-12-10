@@ -18,7 +18,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [selectedYear, setSelectedYear] = useState('2024')
   const useLegacyAnalysisLayout = selectedYear === '2024' || selectedYear === '2025'
   const { isAdmin } = useAuth()
-  const { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage } = useYearlySummaryController(selectedYear)
+  const { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage, removeImage } = useYearlySummaryController(selectedYear)
   const [eventViewMode, setEventViewMode] = useState<'list' | 'timeline'>('timeline')
   const [analysisViewMode, setAnalysisViewMode] = useState<'card' | 'screen'>('screen')
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | number | null>(null)
@@ -84,7 +84,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       <EventsSection events={summary.importantEvents} isAdmin={isAdmin} viewMode={eventViewMode} onViewModeChange={setEventViewMode} onAdd={openNewEvent} onEdit={openEvent} onDelete={(id) => void removeEvent(id)} />
       {(selectedYear !== '2024' || isAdmin || summary.investmentImages.length > 0) && (
         <GallerySection key={selectedYear} year={selectedYear} images={summary.investmentImages}
-          isAdmin={isAdmin} isLoading={isImagesLoading} onUpload={uploadImage} onImport={importDiaryImage} />
+          isAdmin={isAdmin} isLoading={isImagesLoading} onUpload={uploadImage} onImport={importDiaryImage} onRemove={removeImage} />
       )}
     </>}
 

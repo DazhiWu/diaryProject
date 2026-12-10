@@ -44,7 +44,7 @@ The application assumes one diary per date and handles PostgreSQL `23505`; produ
 - `important_events`: integer primary key; required summary ID, start/end dates, description; indexed summary ID.
 - `ai_analysis_sections`: integer primary key; required summary ID, title, content; indexed summary ID.
 - `ai_analysis_opinions`: integer primary key; required section ID, content, analysis; indexed section ID.
-- `yearly_images`: integer primary key, required summary ID, required unique `storage_path`, required legacy `alt`, and timestamps. The summary ID is indexed. A trigger enforces that the path directory matches the summary year.
+- `yearly_images`: integer primary key, required summary ID, required unique `storage_path`, required legacy `alt`, and timestamps. Optional `photo_date`, `source_diary_path`, and `upload_token` store the stamped date, diary link, and manual retry identity. The summary ID is indexed. Partial unique indexes prevent repeated source copies or retry tokens within one year. A trigger enforces that the path directory matches the summary year.
 
 Production foreign keys from events, sections, and images to `yearly_summaries`, and from opinions to sections, all use `ON DELETE CASCADE`.
 
@@ -144,8 +144,8 @@ The two former global `storage.objects` policies were removed in Batch 5. Platfo
 - New uploads reserve a number with the service-role-only `reserve_yearly_image_sequence` RPC. A new year starts at 1. The database advances the counter atomically for concurrent requests and retains gaps left by a failed upload or deleted image.
 - New uploads use insert-only Storage writes. Replacements keep the same path and refresh the record timestamp. Authorized delete routes perform DB-first deletion and report any object path that still needs cleanup.
 - The annual gallery converts browser-supported JPEG, PNG, WebP, GIF, BMP, and AVIF uploads to WebP before submitting them, using the same browser compression as diary uploads. The server enforces the 12 MiB WebP limit. Canvas conversion produces a still image.
-- The administrator picker lists the selected year’s `Diary_Images` prefix in ascending filename order. Each filename starts with the diary date. The browser fetches the authorized source and renders the diary date into the lower-left corner of a WebP. The Origin-checked import validates the source year and the WebP upload, then stores the rendered image under its reserved yearly number.
-- Each gallery selects images by `yearly_images.yearly_summary_id`. The media proxy resolves cached `yearly/<sequence>.webp` URLs to migrated 2025 records.
+- The administrator picker lists the selected year’s `Diary_Images` prefix in ascending filename order. Each filename starts with the diary date. The browser fetches the authorized source and renders the diary date into the lower-left corner of a WebP. The Origin-checked import validates the source year and the WebP upload, then stores the rendered image under its reserved yearly number. The saved source path restores checked state. Removing a checked item and saving deletes only the annual gallery record and copy. Manual batches stamp one shared date on each image and upload sequentially.
+- Each gallery selects images by `yearly_images.yearly_summary_id`. Source paths, dates used by the management list, and existing import associations are returned only through the administrator photo endpoint. Legacy rows without an association can be deleted from the upload management list. The media proxy resolves cached `yearly/<sequence>.webp` URLs to migrated 2025 records.
 
 ### `audio_messages`
 

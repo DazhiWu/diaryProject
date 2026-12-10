@@ -192,6 +192,10 @@ Cloudflare variables are plain configuration values; secrets are encrypted runti
 2. Verify matching paths and content before deploying the Worker that uses `Diary_Images`. Keep the diary metadata in place because it stores relative paths.
 3. Verify the diary media proxy and administrator photo picker on the new Worker. Reconcile any writes that arrived during the cutover before removing the verified duplicate source objects and then deleting the empty legacy bucket. A Worker from before this cutover expects the legacy bucket.
 
+### Yearly photo management rollout
+
+Apply `20261210134624_yearly_photo_provenance.sql` before deploying the yearly photo management Worker. The additive migration introduces optional provenance, date, and retry fields without changing stored image paths or bucket permissions.
+
 ### Yearly gallery storage cutover
 
 1. Create the private `Summary_Images` bucket and copy the legacy `2025_Summary_Images/yearly/` objects to `Summary_Images/2025/` through the Storage API. Verify each copy and initialize the `2026/` prefix with the Storage dashboard folder marker.

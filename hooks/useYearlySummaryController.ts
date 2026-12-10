@@ -11,6 +11,7 @@ import {
   deleteAIAnalysisOpinion,
   deleteAIAnalysisSection,
   deleteImportantEvent,
+  deleteInvestmentImage,
   fetchInvestmentImages,
   fetchYearlySummary,
   importYearlyDiaryPhoto,
@@ -100,24 +101,29 @@ export function useYearlySummaryController(year: string) {
   }
 
   function appendImage(image: InvestmentImage) {
-    setSummary((current) => current.year === year
+    setSummary((current) => current.year === year && !current.investmentImages.some((existing) => existing.id === image.id)
       ? { ...current, investmentImages: [...current.investmentImages, image] }
       : current)
   }
 
-  async function uploadImage(file: File) {
-    try {
-      appendImage(await addInvestmentImage(year, file))
-      toast.success('图片上传成功')
-    } catch (error) {
-      console.error('Error uploading image:', error)
-      toast.error('图片上传失败，请确认格式和压缩后大小')
-    }
+  async function uploadImage(file: File, date: string, token: string) {
+    appendImage(await addInvestmentImage(year, file, date, token))
   }
 
   async function importDiaryImage(photo: DiaryPhoto) {
-    appendImage(await importYearlyDiaryPhoto(year, photo))
+    const image = await importYearlyDiaryPhoto(year, photo)
+    appendImage(image)
+    return image
   }
 
-  return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage }
+  async function removeImage(id: number | string) {
+    const result = await deleteInvestmentImage(year, id)
+    if (!result.databaseDeleted) throw new Error('年度照片删除失败')
+    setSummary((current) => current.year === year
+      ? { ...current, investmentImages: current.investmentImages.filter((image) => image.id !== id) }
+      : current)
+    return result.residualPaths
+  }
+
+  return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage, removeImage }
 }
