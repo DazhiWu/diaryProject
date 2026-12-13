@@ -237,3 +237,32 @@ export async function discardDiaryUploads(draft: DiaryDraft) {
   })
   return result.residualPaths
 }
+
+export async function generateDiaryTitle(content: string, signal: AbortSignal, onWait: () => void) {
+  const request = () => fetch('/api/diaries/title', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+    signal,
+  })
+  let response = await request()
+  // Only the interactive limiter supplies Retry-After. Never retry daily quota errors.
+  if (response.status === 429 && response.headers.has('Retry-After')) {
+    onWait()
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', abort)
+        resolve()
+      }, 60_000)
+      signal.addEventListener('abort', abort, { once: true })
+    })
+    response = await request()
+  }
+  const body = await response.json() as { subtitle?: string; error?: string }
+  if (!response.ok || !body.subtitle?.trim()) throw new Error(body.error ?? '标题生成失败')
+  return { subtitle: body.subtitle }
+}

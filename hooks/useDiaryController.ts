@@ -105,7 +105,7 @@ export function useDiaryController() {
     if (paths.length) toast.warning(`数据库已更新，但照片清理未完成：${paths.join('、')}`, { duration: Infinity })
   }
 
-  async function saveEntry(content: string, subtitle: string, date: Date, photos: DiaryPhoto[], draft: DiaryDraft) {
+  async function saveEntry(content: string, subtitle: string, date: Date, photos: DiaryPhoto[], draft: DiaryDraft, hasNext = false) {
     const creating = view === 'new'
     try {
       const title = subtitle || date.toLocaleString('en-US', {
@@ -117,12 +117,12 @@ export function useDiaryController() {
       if (creating) {
         setCurrentPage(1)
         setSelectedDate(null)
-        setView('list')
+        if (!hasNext) setView('list')
       } else {
         setSelectedEntry(saved)
         setView('detail')
       }
-      toast.success('日记保存成功')
+      if (!hasNext) toast.success('日记保存成功')
       return true
     } catch (error) {
       const message = error instanceof Error ? error.message : '请重试'

@@ -1,5 +1,6 @@
 "use client"
 
+import { parseDiaryText, type ImportedDiary } from '@/lib/diaryImport'
 import { diaryDate } from "@/lib/diaryDate"
 import { localDateInputValue } from "@/lib/dateInput"
 import type React from "react"
@@ -12,12 +13,12 @@ import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
 import { ImageIcon, XIcon } from "@/components/icons"
 import { toast } from 'sonner'
-import { discardDiaryUploads, type DiaryDraft, type DiaryPhoto } from '@/lib/diaryApi'
+import { discardDiaryUploads, generateDiaryTitle, type DiaryDraft, type DiaryPhoto } from '@/lib/diaryApi'
 import type { Entry } from "@/hooks/useDiaryController"
 
 type DiaryEntryProps = {
   entry?: Entry
-  onSave: (content: string, subtitle: string, date: Date, images: DiaryPhoto[], draft: DiaryDraft) => Promise<boolean>
+  onSave: (content: string, subtitle: string, date: Date, images: DiaryPhoto[], draft: DiaryDraft, hasNext?: boolean) => Promise<boolean>
   onCancel: () => void
 }
 
@@ -43,6 +44,49 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
       urls.clear()
     }
   }, [])
+
+  const [source, setSource] = useState<string | null>(null)
+  const [progress, setProgress] = useState("")
+  const activeImport = useRef<AbortController | null>(null)
+  useEffect(() => () => activeImport.current?.abort(), [])
+
+  async function fillEntries() {
+    if (!source || activeImport.current) return
+    const controller = new AbortController()
+    activeImport.current = controller
+    setIsSaving(true)
+    setProgress("")
+    let items: ImportedDiary[] = []
+    let saved = 0
+    try {
+      items = parseDiaryText(source)
+      for (const item of items) {
+        if (controller.signal.aborted) return
+        const position = `第 ${saved + 1} / ${items.length} 篇 · ${item.date}`
+        setProgress(`${position} · 正在生成标题…`)
+        const { subtitle } = await generateDiaryTitle(item.content, controller.signal, () => {
+          setProgress(`${position} · 请求频繁，等待一分钟后自动重试…`)
+        })
+        if (controller.signal.aborted) return
+        setProgress(`${position} · 正在保存…`)
+        const current: DiaryDraft = { original: [], attempted: new Set(), uploaded: new Map() }
+        const success = await onSave(item.content, subtitle, diaryDate(item.date), [], current, saved + 1 < items.length)
+        if (!success) break
+        saved++
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "自动填写失败")
+    } finally {
+      if (!controller.signal.aborted && saved < items.length) {
+        setProgress(`已保存 ${saved} 篇，停在 ${items[saved].date}。请检查剩余内容后重试。`)
+        if (saved) setSource(items.slice(saved).map(item =>
+          `【致致日记${item.date.replaceAll("-", ".")}】\n${item.content}`
+        ).join("\n\n"))
+      }
+      activeImport.current = null
+      setIsSaving(false)
+    }
+  }
 
   const maxDate = localDateInputValue(new Date())
 
@@ -129,9 +173,30 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
     return "grid-cols-4 md:grid-cols-5 lg:grid-cols-6"
   }
 
+  if (source !== null) return (
+    <Card className="space-y-4 p-6">
+      <label htmlFor="diary-source" className="text-lg font-semibold">自动填写日记</label>
+      <p className="text-sm text-muted-foreground">粘贴一篇或多篇日记，每篇以单独一行【致致日记2026.12.11】开头。系统会去掉开头的前排提醒，逐篇将正文发送给 AI 生成标题，生成后直接保存，已有日记不会被覆盖。</p>
+      <Textarea id="diary-source" className="min-h-[320px] text-base leading-relaxed"
+        placeholder={"【致致日记2026.12.11】\n今天……\n\n【致致日记2026.12.12】\n今天……"}
+        disabled={isSaving} value={source} onChange={event => setSource(event.target.value)} />
+      {progress && <p role="status" className="text-sm">{progress}</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" disabled={isSaving} onClick={() => setSource(null)}>返回手动填写</Button>
+        <Button disabled={isSaving || !source.trim()} onClick={fillEntries}>{isSaving ? "处理中…" : "自动填写并保存"}</Button>
+      </div>
+    </Card>
+  )
+
   return (
     <Card className="p-6">
       <fieldset disabled={isSaving} className="space-y-4 min-w-0">
+        {!entry?.id && !retry && (
+          <Button variant="outline" disabled={!!(content || subtitle || images.length)} onClick={() => {
+            setProgress("")
+            setSource("")
+          }}>自动填写</Button>
+        )}
         <div className="space-y-3">
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">Date</label>
