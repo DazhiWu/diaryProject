@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import { createDiaryImage, deleteAudio, parseAudioPath } from '@/lib/server/mediaMutations'
+import { cleanDiaryImages } from '@/lib/server/diaryMutation'
+import { deleteAudio, parseAudioPath } from '@/lib/server/mediaMutations'
 
 describe('media mutations', () => {
-  it('compensates a successful upload when metadata insertion fails', async () => {
-    const result = await createDiaryImage(
-      { diaryId: 1, diaryDate: '2026-07-13', file: new File(['image'], 'image.webp', { type: 'image/webp' }) },
-      {
-        nextDiarySequence: async () => 1,
-        upload: async () => undefined,
-        remove: async () => undefined,
+  it('reports failed diary cleanup without skipping later paths', async () => {
+    const attempted: string[] = []
+    const result = await cleanDiaryImages(['a', 'b'], {
+      async remove(bucket, path) {
+        expect(bucket).toBe('Diary_Images')
+        attempted.push(path)
+        if (path === 'a') throw new Error('Storage failure')
       },
-      { appendDiaryImage: async () => { throw new Error('database failure') } },
-    )
-
-    expect(result).toEqual({ ok: false, residualPaths: [] })
+    })
+    expect(attempted).toEqual(['a', 'b'])
+    expect(result).toEqual(['a'])
   })
 
   it('reports a database-first delete with a residual object', async () => {

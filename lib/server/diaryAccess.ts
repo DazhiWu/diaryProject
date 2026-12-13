@@ -1,4 +1,5 @@
 import 'server-only'
+import { readDiaryPages } from './diaryPages'
 
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 import { HttpError, type Role } from '@/lib/server/session'
@@ -108,15 +109,7 @@ export async function createDiaryRepository(): Promise<DiaryRepository> {
       if (error) throw new Error('Diary query failed')
       return data?.[0] as DiaryRow | null
     },
-    async calendar(ids) {
-      const { data, error } = await applyIds(supabase.from('diaryContent').select('id, date, subtitle'), ids).order('date', { ascending: false })
-      if (error) throw new Error('Diary query failed')
-      return (data ?? []) as Pick<DiaryRow, 'id' | 'date' | 'subtitle'>[]
-    },
-    async ordered(ids) {
-      const { data, error } = await applyIds(supabase.from('diaryContent').select(fields), ids).order('date', { ascending: false })
-      if (error) throw new Error('Diary query failed')
-      return (data ?? []) as DiaryRow[]
-    },
+    calendar: ids => readDiaryPages('calendar', { ids }),
+    ordered: ids => readDiaryPages('full', { ids }),
   }
 }

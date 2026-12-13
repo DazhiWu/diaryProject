@@ -1,5 +1,7 @@
 "use client"
 
+import { useMemo } from "react"
+import { diaryYears } from "@/lib/diaryDate"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -35,7 +37,7 @@ function ConditionIndicators({ conditions }: { conditions: HealthCondition[] }) 
 
 export function CalendarView({ entries, currentDate, onDateChange, onDateSelect }: CalendarViewProps) {
 
-  const { getAllConditionsForDate, getAllConditionsForMonth } = useHealthConditions()
+  const { getAllConditionsForMonth } = useHealthConditions()
   
   const year = currentDate.getFullYear()
   const month = currentDate.getMonth()
@@ -61,24 +63,17 @@ export function CalendarView({ entries, currentDate, onDateChange, onDateSelect 
     onDateChange(new Date(year, month + 1, 1))
   }
 
-  const hasEntryOnDate = (day: number) => {
-    const date = new Date(year, month, day)
-    return entries.some((entry) => entry.date.toDateString() === date.toDateString())
-  }
+  const byDate = useMemo(() => new Map(entries.map(entry => [entry.date.toDateString(), entry])), [entries])
+  const conditionsByDay = groupConditions(monthConditions, year, month, daysInMonth)
 
-  // 检查某天是否有包含"asmr"的日记（不区分大小写）
-  const hasAsmrEntryOnDate = (day: number) => {
-    const date = new Date(year, month, day)
-    return entries.some((entry) => 
-      entry.date.toDateString() === date.toDateString() && 
-      entry.subtitle.toLowerCase().includes('asmr')
-    )
-  }
-
-  // 检查某天是否有健康异常
-  const getHealthConditionsForDate = (day: number) => {
-    const date = new Date(year, month, day)
-    return getAllConditionsForDate(date)
+  function groupConditions(monthConditions: HealthCondition[], year: number, month: number, daysInMonth: number) {
+    const result: HealthCondition[][] = Array.from({ length: daysInMonth + 1 }, () => [])
+    for (const item of monthConditions) {
+      const start = item.startDate < new Date(year, month, 1) ? 1 : item.startDate.getDate()
+      const end = item.endDate >= new Date(year, month + 1, 1) ? daysInMonth : item.endDate.getDate()
+      for (let day = start; day <= end; day++) result[day].push(item)
+    }
+    return result
   }
 
   const days = []
@@ -87,11 +82,12 @@ export function CalendarView({ entries, currentDate, onDateChange, onDateSelect 
   }
 
   for (let day = 1; day <= daysInMonth; day++) {
-    const hasEntry = hasEntryOnDate(day)
     const date = new Date(year, month, day)
+    const entry = byDate.get(date.toDateString())
+    const hasEntry = !!entry
     const isToday = date.toDateString() === new Date().toDateString()
     const isBeforeMinDate = date < minDate
-    const healthConditions = getHealthConditionsForDate(day)
+    const healthConditions = conditionsByDay[day]
     const hasConditions = healthConditions.length > 0
 
     days.push(
@@ -124,7 +120,7 @@ export function CalendarView({ entries, currentDate, onDateChange, onDateSelect 
         )}
 
         {/* ASMR 标记 */}
-        {hasAsmrEntryOnDate(day) && !isBeforeMinDate && (
+        {entry?.subtitle.toLowerCase().includes('asmr') && !isBeforeMinDate && (
           <div className="absolute top-1 right-1 text-primary z-10">
             <SprayIcon className="h-3 w-3" />
           </div>
@@ -133,8 +129,7 @@ export function CalendarView({ entries, currentDate, onDateChange, onDateSelect 
     )
   }
 
-  // 生成年份选项（限制在2024-2026年）
-  const years = [2024, 2025, 2026]
+  const years = diaryYears(Math.max(year, new Date().getFullYear()))
   
   // 生成月份选项（2024年只显示11月和12月，其他年份显示全部月份）
   const months = year === 2024 

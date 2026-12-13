@@ -16,7 +16,7 @@ import { requireYearlyOwnedItem, yearlyRouteYear, yearlySummaryId, type YearlyOw
 function responseFor(error: unknown) { return error instanceof HttpError ? NextResponse.json({ error: error.message }, { status: error.status }) : NextResponse.json({ error: 'Yearly summary request failed' }, { status: 500 }) }
 function event(row: any) { return { id: row.id, startDate: row.start_date, endDate: row.end_date, description: row.description } }
 function opinion(row: any) { return { id: row.id, content: row.content, analysis: row.analysis, created_at: row.created_at } }
-function section(row: any) { return { id: row.id, title: row.title, content: row.content, opinions: (row.ai_analysis_opinions ?? []).sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at))).map(opinion), created_at: row.created_at } }
+function section(row: any) { return { id: row.id, title: row.title, content: row.content, opinions: (row.ai_analysis_opinions ?? []).sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)) || a.id - b.id).map(opinion), created_at: row.created_at } }
 
 function recordBody(body: unknown): Record<string, unknown> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Invalid yearly summary request')
@@ -75,6 +75,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ yea
     const action = body.action
     const supabase = await getSupabaseAdmin()
 
+    if (action === 'analysis.save') {
+      const values = sectionValues(body.section)
+      const id = body.id == null ? null : integerField(body.id, 'section id')
+      if (!Array.isArray(body.opinions)) throw new HttpError(400, 'Invalid opinions')
+      const opinions = body.opinions.map(opinionValues)
+      const { data, error } = await supabase.rpc('save_yearly_analysis', {
+        p_year: year, p_section: id, p_title: values.title, p_content: values.content, p_opinions: opinions,
+      })
+      if (error) throw new Error('Yearly analysis save failed')
+      if (!data) throw new HttpError(404, 'Section not found')
+      return NextResponse.json(section(data))
+    }
     if (action === 'summary.ensure') {
       await yearlySummaryId(supabase, year, { create: true })
       return NextResponse.json({ year }, { status: 201 })

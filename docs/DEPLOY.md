@@ -29,7 +29,7 @@ GitHub `main`
 → Worker `diaryproject`
 ```
 
-Cloudflare was inspected read-only on 2026-07-12, directly deployed again on 2026-07-23, and deployed with the accepted Fact Layer on 2026-07-30. Worker identity, runtime bindings, custom domain, routes, versions, OAuth Workers write scope, and rollback capability are confirmed below. A 2026-08-13 read-only Workers Builds API check confirmed GitHub repository `DazhiWu/diaryProject`, branch `main`, root `/`, build command `pnpm run cf:build`, and production deploy command `node scripts/deploy-worker.mjs`.
+Workers Builds targets `DazhiWu/diaryProject` on `main` at root `/`, with `pnpm run cf:build` followed by `node scripts/deploy-worker.mjs`. Confirm the active dashboard configuration and compatible rollback version before release.
 
 ## Prerequisites
 
@@ -68,19 +68,15 @@ The deployed backend-authorization routes use `SESSION_SECRET`, `SESSION_VERSION
 
 ## Build commands
 
+Validate the source and inspect the Worker bundle before release. Run live checks and deployment separately.
+
 ```bash
-pnpm install
-pnpm dev
-pnpm build
+pnpm install --frozen-lockfile
 pnpm lint
 pnpm test
-pnpm start
+pnpm build
 pnpm cf:build
-pnpm cf-typegen
-pnpm preview
-pnpm run deploy
 pnpm exec wrangler deploy --dry-run
-pnpm test:modelscope-route
 ```
 
 - `pnpm build`: the package `prebuild` lifecycle first runs `pnpm cf-typegen`, then `next build` generates and validates `.next/`; it does not create a deployable OpenNext Worker bundle.
@@ -89,7 +85,7 @@ pnpm test:modelscope-route
 - `pnpm run deploy`: its `predeploy` lifecycle builds the OpenNext artifact, then the repository wrapper runs Wrangler with `OPEN_NEXT_DEPLOY=true`. Use `pnpm run` explicitly because `pnpm deploy` invokes pnpm's built-in command instead of this package script.
 - `pnpm cf-typegen`: generates ignored `cloudflare-env.d.ts`.
 - `pnpm lint`: runs ESLint 9 with the Next.js Core Web Vitals and TypeScript flat configuration.
-- `pnpm test:modelscope-route`: optional live local integration check against an already running `pnpm dev`. The script accepts only `localhost`/`127.0.0.1`, authenticates through `/api/auth`, calls `/api/translate`, and never reads or prints the provider token. It consumes one interactive rate-limit slot and one ModelScope daily-budget slot.
+- `pnpm test:modelscope-route`: optional live local integration check against an already running `pnpm dev`. The script accepts only `localhost`/`127.0.0.1`, authenticates through `/api/auth`, calls `/api/translate`, and never reads or prints the provider token. The translation request uses the interactive limiter. Every attempted model consumes a separate daily-budget slot.
 
 ## Environment variables
 
@@ -141,8 +137,6 @@ Rules:
 - Runtime bindings declared by the repository: `ASSETS`, `AI`, `LOGIN_RATE_LIMITER`, `ANONYMOUS_MESSAGE_RATE_LIMITER`, and `AI_RATE_LIMITER`. Configure the named runtime variables/secrets before enabling the corresponding features.
 - Workers AI query models are `@cf/qwen/qwen3-embedding-0.6b` and `@cf/baai/bge-reranker-base`. The Free Workers plan includes 10,000 Neurons per day; requests above that allocation fail. A paid Workers plan can charge usage above the allocation, so keep the current limiter and monitor account usage when the no-paid-service boundary is required.
 - Historical Worker versions and rollback capability are available.
-- Production Fact Layer version deployed and accepted on 2026-07-30: `b258ef8d-e303-42f2-941b-2dd72a2391ea`; immediate pre-Phase-2 rollback version: `b897c9f4-0e65-41d9-b5ae-2aafc0245b89`.
-- Production quota-protection version deployed on 2026-07-20: `6fb8845e-63f8-4488-961a-aa75b6c53af7`; immediate pre-deployment rollback version: `7acb2010-2b58-490e-9a6b-721e18772a79`.
 
 OpenNext adapts App Router pages and API routes to Workers. Plain `next build` is useful validation but not the production artifact.
 
@@ -162,11 +156,20 @@ Cloudflare variables are plain configuration values; secrets are encrypted runti
 - Media reads use same-origin authorized proxy routes with the runtime service-role credential: diary and yearly images are versioned by their record timestamps, and admin audio supports HTTP Range streaming. All three media buckets are private and direct browser anon Storage access is denied.
 - See [`DATABASE.md`](DATABASE.md) for tables, RLS, buckets, and path details.
 
+## Core write upgrade
+
+For an existing installation, verify the original diary path trigger, private sequence ledger, Storage catalog access and yearly foreign keys described in [DATABASE.md](DATABASE.md). Back up database and objects separately. Apply the following migrations before switching application code.
+
+1. [Diary media saves](../supabase/migrations/20261213000100_diary_media_saves.sql) adds private upload reservations and two server-only functions.
+2. [Yearly analysis saves](../supabase/migrations/20261213000200_yearly_analysis_save.sql) adds the atomic section and opinion write.
+
+Check service-role execution and browser-role denial. Coordinate the Worker release with a browser refresh because the editor now sends upload tokens, original paths and final order. Test partial upload retry, deletion and cross-year denial on fixtures. For source rollback, stop edits first, retain both additive migrations and reconcile unfinished uploads. Never roll the sequence ledger back or replay the bootstrap on an existing project.
+
 ## Deployment procedure
 
 ### Workers Builds (documented production path)
 
-1. Confirm the intended commit/branch. README says `main`; verify Cloudflare dashboard state.
+1. Confirm the intended commit and compare the Workers Builds settings with the deployment architecture above.
 2. Confirm Node.js 22+ and repository root configuration.
 3. Before deploying knowledge routes to a new environment, apply `20260719155837_knowledge_base_index.sql`, then apply `20260720134848_modelscope_daily_quota.sql` to the intended Supabase project and review security/performance advisors. Production has both migrations applied.
    The quota migration intentionally initializes its Beijing deployment date to 180 because earlier same-day calls are unknown; ModelScope features remain stopped until the next Beijing midnight.
@@ -228,11 +231,9 @@ The direct-deployment identity and Workers write scope were confirmed again on 2
 - ModelScope ordered fallback and shared quota: confirm models are attempted in `MODELSCOPE_CHAT_MODEL` order and each allowlisted failure reserves another slot. Exercise network/timeout, the documented retryable HTTP/model codes, unreadable or malformed SDK response bodies, missing/blank content, invalid analysis output, and malformed factual-answer JSON/citations; the first usable result stops. Confirm safe logs expose only the model, outcome, elapsed milliseconds, status, and code. Confirm 401, ambiguous request-contract statuses, configuration/quota, database, and unexpected program errors do not advance and return a safe reason. Complete allowlisted exhaustion returns `所有模型 API 调用失败`. Confirm reservation 180 succeeds, reservation 181 returns a clear `429` without an upstream call, counter/RPC errors return `503` without an upstream call, and the date rolls over at Beijing midnight. Verify analysis, translation, and non-empty factual answers share the counter; zero-candidate answers, local indexing, and standalone Workers AI knowledge search must not change it.
 - Administrator knowledge status, initial pending count, semantic/date-filtered search, and source-diary navigation. In production, confirm all maintenance POST actions return `409` and their UI controls are disabled. Run batched backfill and retry checks only from the local development server. Confirm guest/viewer requests are denied, direct anon/authenticated access to all three knowledge tables/functions is denied, and diary writes remain successful when later indexing fails.
 - Workers AI knowledge search: as an administrator, enable “诊断模式” and confirm stage 1 shows the RPC-ordered candidates with fusion rank, date, title, chunk number, content, vector similarity, and RPC score; stage 2 maps each finite BGE result to the correct original candidate number; and stage 3 shows the merged/diversified final results. Confirm the query vector has 1,024 dimensions and unit norm through internal tests rather than returning it. Successful responses set `rerankApplied: true`; forced reranker failure keeps stage 1, leaves stage 2 empty, and preserves up to five vector-ordered final results with `rerankApplied: false`. Do not log the full vector or diary context during this check.
-- Fact Layer: submit an administrator question with and without matching diary evidence. In browser network tooling, confirm the authorized answer response starts promptly as `application/x-ndjson`, displays ordered retrieval/evidence/model/validation progress with elapsed seconds, receives a padded heartbeat carrying the latest stage at least every ten seconds while work remains pending, and ends with exactly one result or safe error event. Confirm progress frames contain no question, diary text, prompt, reasoning, provider body, raw error detail, or credential. Confirm supported answers contain only server-owned `S1`–`S8` citations whose cards open the correct source diaries; zero or valid model-declared inadequate evidence produces the explicit non-answer; reranker fallback is visible; duplicate submission is blocked; and guest/viewer/invalid-Origin requests are denied. Malformed provider JSON or citation IDs must switch to the next model without displaying/logging unvalidated text; complete allowlisted exhaustion returns `所有模型 API 调用失败`. Confirm no answer, citation, or conversation row is written.
+- Private recall: submit an administrator question with and without matching diary evidence. In browser network tooling, confirm the authorized answer response starts promptly as `application/x-ndjson`, displays ordered retrieval/evidence/model/validation progress with elapsed seconds, receives a padded heartbeat carrying the latest stage at least every ten seconds while work remains pending, and ends with exactly one result or safe error event. Confirm progress frames contain no question, diary text, prompt, reasoning, provider body, raw error detail, or credential. Confirm supported answers contain only server-owned `S1`–`S8` citations whose cards open the correct source diaries; zero or valid model-declared inadequate evidence produces the explicit non-answer; reranker fallback is visible; duplicate submission is blocked; and guest/viewer/invalid-Origin requests are denied. Malformed provider JSON or citation IDs must switch to the next model without displaying/logging unvalidated text; complete allowlisted exhaustion returns `所有模型 API 调用失败`. Confirm no answer, citation, or conversation row is written.
 - Locally verify uncapped continuation until the queue is empty, two-second pacing across task and batch boundaries, no automatic retry after a failed source, carry-over of consecutive-failure state between API batches, and stop/requeue behavior at the third consecutive failure.
 - Verify new failure rows contain bounded diagnostic JSON without runtime credentials, and that the status API does not return `last_error` content.
-- The initial 2026-07-20 knowledge rollout verified the default Worker hostname and custom domain, guest `401`, viewer `403`, admin status access, one-source Qwen3 indexing, hybrid search, and admin source-diary access.
-- The later 2026-07-20 quota rollout deployed Worker `6fb8845e-63f8-4488-961a-aa75b6c53af7` after tests, Next.js/OpenNext builds, lint, and Wrangler dry-run passed. The custom domain returned `200` for homepage and guest/viewer/admin sessions, denied guest/viewer knowledge access with `401`/`403`, and returned a clear quota `429` to an admin sync at `call_count = 180`. Before and after the request, knowledge state remained 195 completed, 344 pending, 56 failed, and zero processing jobs; source diaries/jobs/chunks remained 595/595/210.
 - Oversized JSON/multipart requests return `413`; invalid dates, field lengths, file types, or arrays return `400` before downstream writes. ModelScope analysis and translation attempts time out after 30 seconds; factual-answer attempts allow 75 seconds for variable Cloudflare-to-ModelScope latency, request at most 800 Chinese characters, and give ordinary models a 2,000-token completion budget. Configured `deepseek-ai/*` models receive 8,000 tokens because their private reasoning is counted before final `content`. The application validates only final `content` and never returns or logs `reasoning_content`. SDK abort, connection-timeout, and connection errors are identified by runtime type so minified Worker class names do not prevent ordered fallback. The sixth interactive AI/translation/knowledge-search/factual-answer call in 60 seconds returns `429` for the same client IP.
 - ModelScope SDK automatic retries remain disabled. Ordered cross-model fallback is explicit application behavior, and every new upstream attempt reserves a new daily slot first.
 - CSV export from `/api/diary-download`.
@@ -241,9 +242,7 @@ The direct-deployment identity and Workers write scope were confirmed again on 2
 
 ## Rollback
 
-Repository-confirmed source rollback:
-
-1. Select/revert to a known-good Git commit.
+1. Select a known-good commit compatible with the current database objects, media paths and runtime bindings.
 2. Rebuild/redeploy that commit or push the revert to the production branch.
 3. Repeat post-deployment verification.
 
@@ -268,7 +267,6 @@ The deployed Worker uses the configured `AI` binding for Qwen3 query Embedding a
 - Wrangler/API credentials may read project state but lack Workers Builds write permission.
 - Custom-domain state is not versioned with the repository even though its current target was verified.
 - Workers Builds values and Worker runtime secrets are separate; changing one scope does not update the other.
-- The completed signed-session/private-media redesign has a historical specification at [`superpowers/specs/2026-07-12-stateless-session-backend-authorization-design.md`](superpowers/specs/2026-07-12-stateless-session-backend-authorization-design.md); current deployment behavior is documented here.
 
 ## Deployment change checklist
 

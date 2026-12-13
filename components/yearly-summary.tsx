@@ -10,8 +10,8 @@ import { AnalysisSection } from './yearly-summary/analysis-section'
 import { EditorDialogs } from './yearly-summary/editor-dialogs'
 import { EventsSection } from './yearly-summary/events-section'
 import { GallerySection } from './yearly-summary/gallery-section'
+import { diaryYears } from '@/lib/diaryDate'
 
-const AVAILABLE_YEARS = ['2024', '2025', '2026']
 const EMPTY_ANALYSIS_FORM: AnalysisForm = { title: '', content: '', opinions: [{ id: '', content: '', analysis: '' }] }
 
 const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
@@ -73,7 +73,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
       <div className="flex items-center gap-2">
         <label className="text-sm font-medium">选择年份：</label>
         <select value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)} className="px-3 py-1 border rounded-md bg-background text-foreground" disabled={isLoading}>
-          {AVAILABLE_YEARS.map((year) => <option key={year} value={year}>{year}年</option>)}
+          {diaryYears().map(String).map((year) => <option key={year} value={year}>{year}年</option>)}
         </select>
       </div>
     </div>

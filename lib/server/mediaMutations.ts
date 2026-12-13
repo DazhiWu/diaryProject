@@ -40,22 +40,6 @@ export function yearlyImagePath(year: string, sequence: number): string {
   return `${year}/${sequence}.webp`
 }
 
-export async function createDiaryImage(
-  input: { diaryId: number; diaryDate: string; file: File },
-  storage: Pick<UploadStore, 'upload' | 'remove'> & { nextDiarySequence(): Promise<number> },
-  repository: { appendDiaryImage(diaryId: number, path: string): Promise<void> },
-): Promise<{ ok: true; path: string } | { ok: false; residualPaths: string[] }> {
-  const path = diaryImagePath(input.diaryDate, await storage.nextDiarySequence())
-  await storage.upload(DIARY_BUCKET, path, input.file, { contentType: 'image/webp' })
-  try {
-    await repository.appendDiaryImage(input.diaryId, path)
-    return { ok: true, path }
-  } catch {
-    try { await storage.remove(DIARY_BUCKET, path); return { ok: false, residualPaths: [] } }
-    catch { return { ok: false, residualPaths: [path] } }
-  }
-}
-
 export async function deleteAudio(
   id: string,
   repository: { deleteAudio(id: string): Promise<string | null> },

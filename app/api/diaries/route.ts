@@ -1,19 +1,12 @@
 import { NextResponse } from 'next/server'
 
-import { createDiaryRepository, getDiaryList } from '@/lib/server/diaryAccess'
+import { diaryError } from '@/lib/server/diaryRoute'
+import { getDiaryByDate, getDiaryList } from '@/lib/server/diaryAccess'
+import { readDiaryPages } from '@/lib/server/diaryPages'
 import { assertAllowedOrigin } from '@/lib/server/origin'
 import { HttpError, readSession, requireAdmin } from '@/lib/server/session'
 import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
 import { dateRangeFields, exactDateField, FIELD_LIMITS, readJsonBody, REQUEST_LIMITS, stringArrayField, stringField } from '@/lib/server/requestLimits'
-
-function errorResponse(error: unknown) {
-  if (error instanceof HttpError) return NextResponse.json({ error: error.message }, { status: error.status })
-  return NextResponse.json({ error: 'Request failed' }, { status: 500 })
-}
-
-function roleFor(session: Awaited<ReturnType<typeof readSession>>) {
-  return session?.role ?? 'guest'
-}
 
 export async function GET(request: Request) {
   try {
@@ -22,23 +15,23 @@ export async function GET(request: Request) {
     const pageSize = Number(url.searchParams.get('pageSize') ?? '5')
     if (!Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize)) throw new HttpError(400, 'Invalid pagination')
     const session = await readSession(request.headers.get('cookie'))
-    const role = roleFor(session)
+    const role = session?.role ?? 'guest'
     const date = url.searchParams.get('date')
     if (date) {
-      const { getDiaryByDate } = await import('@/lib/server/diaryAccess')
-      return NextResponse.json(await getDiaryByDate(date, role, await createDiaryRepository()))
+      return NextResponse.json(await getDiaryByDate(date, role))
     }
     const start = url.searchParams.get('start')
     const end = url.searchParams.get('end')
     if (start || end) {
       if (role !== 'admin' || !start || !end) throw new HttpError(role === 'guest' ? 401 : 403, 'Forbidden')
       const range = dateRangeFields(start, end)
-      const { data, error } = await (await getSupabaseAdmin()).from('diaryContent').select('id, date, subtitle, content, image_paths, modifiedAt, created_at').gte('date', range.start).lte('date', range.end).order('date', { ascending: true })
-      if (error) throw new Error('Diary query failed')
-      return NextResponse.json({ entries: data ?? [], totalCount: data?.length ?? 0 })
+      const entries = await readDiaryPages('full', range)
+      return NextResponse.json({ entries, totalCount: entries.length })
     }
-    return NextResponse.json(await getDiaryList({ page, pageSize, search: url.searchParams.get('search') ?? undefined }, role, await createDiaryRepository()))
-  } catch (error) { return errorResponse(error) }
+    return NextResponse.json(await getDiaryList({ page, pageSize, search: url.searchParams.get('search') ?? undefined }, role))
+  } catch (error) {
+    return diaryError(error)
+  }
 }
 
 export async function POST(request: Request) {
@@ -51,6 +44,7 @@ export async function POST(request: Request) {
     const content = stringField(body.content, 'diary content', { min: 1, max: FIELD_LIMITS.diaryContent })
     const subtitle = stringField(body.subtitle, 'diary subtitle', { max: FIELD_LIMITS.diarySubtitle })
     const imagePaths = stringArrayField(body.image_paths, 'diary image paths', FIELD_LIMITS.diaryImages)
+    if (imagePaths.length) throw new HttpError(400, 'Upload photos after creating the diary')
     const { data, error } = await (await getSupabaseAdmin()).from('diaryContent').insert([{
       date, content, subtitle, image_paths: imagePaths, modifiedAt: new Date().toISOString(),
     }]).select('id, date, subtitle, content, image_paths, modifiedAt, created_at').single()
@@ -59,5 +53,7 @@ export async function POST(request: Request) {
       throw new Error('Diary write failed')
     }
     return NextResponse.json(data, { status: 201 })
-  } catch (error) { return errorResponse(error) }
+  } catch (error) {
+    return diaryError(error)
+  }
 }

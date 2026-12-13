@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { useAuth } from '@/hooks/useAuth'
@@ -11,9 +11,9 @@ import {
   fetchDiaryEntriesWithPagination,
   fetchDiaryEntryByDate,
   fetchDiaryEntryById,
-  insertDiaryEntry,
-  updateDiaryEntry,
-  uploadDiaryImages,
+  saveDiaryDraft,
+  type DiaryDraft,
+  type DiaryPhoto,
   type DiaryEntry,
 } from '@/lib/diaryApi'
 
@@ -45,71 +45,99 @@ export function useDiaryController() {
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
   const [selectedDate, setSelectedDate] = useState<Date | null>(null)
   const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [listLoading, setListLoading] = useState(true)
+  const [revision, setRevision] = useState(0)
+  const calendarRequest = useRef(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [currentCalendarDate, setCurrentCalendarDate] = useState(new Date() >= minimumCalendarDate ? new Date() : minimumCalendarDate)
 
-  const loadEntries = useCallback(async () => {
-    setLoading(true)
+  const loadEntries = useCallback(async (signal: AbortSignal) => {
+    setListLoading(true)
     try {
-      const result = await fetchDiaryEntriesWithPagination(isGuest ? 1 : currentPage, isGuest ? 5 : entriesPerPage, debouncedSearchQuery)
+      const result = await fetchDiaryEntriesWithPagination(isGuest ? 1 : currentPage, isGuest ? 5 : entriesPerPage, debouncedSearchQuery, signal)
+      if (signal.aborted) return
       setEntries(result.entries.map(convertToEntry))
       setTotalEntriesCount(isGuest ? Math.min(5, result.totalCount) : result.totalCount)
-      if (result.entries.length > 0 && currentPage === 1) toast.success('日记加载成功')
+      if (!isGuest && currentPage > 1 && !result.entries.length) setCurrentPage(Math.max(1, Math.ceil(result.totalCount / entriesPerPage)))
     } catch (error) {
+      if (signal.aborted) return
       console.error('Failed to load entries:', error)
       setEntries([])
       setTotalEntriesCount(0)
       toast.error('无法加载日记，请检查网络连接')
-    } finally { setLoading(false) }
+    } finally { if (!signal.aborted) setListLoading(false) }
   }, [currentPage, debouncedSearchQuery, isGuest])
 
   const loadCalendarEntries = useCallback(async () => {
+    const request = ++calendarRequest.current
     try {
       const calendar = await fetchCalendarEntries()
+      if (request !== calendarRequest.current) return
       setAllEntries(calendar.map((item) => ({ id: item.id, date: item.date, subtitle: item.subtitle || `日记 ${item.date.toLocaleDateString()}`, content: '', images: [], imagePaths: [], modifiedAt: new Date() })))
-      const firstPage = await fetchDiaryEntriesWithPagination(1, isGuest ? 5 : entriesPerPage, '')
-      setEntries(firstPage.entries.map(convertToEntry))
-      setTotalEntriesCount(isGuest ? Math.min(5, firstPage.totalCount) : firstPage.totalCount)
-    } catch (error) {
-      console.error('Failed to load calendar entries:', error)
-      setAllEntries([])
+    } catch {
+      if (request !== calendarRequest.current) return
+      toast.error('日历加载失败，请刷新重试')
     }
-  }, [isGuest])
+  }, [])
 
-  useEffect(() => { const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 1_000); return () => clearTimeout(timer) }, [searchQuery])
-  useEffect(() => { if (view !== 'calendar' && authReady) void loadEntries() }, [view, authReady, loadEntries])
-  useEffect(() => { if (authReady) void loadCalendarEntries() }, [authReady, loadCalendarEntries])
-  useEffect(() => { setCurrentPage(1) }, [debouncedSearchQuery, selectedDate])
+  useEffect(() => {
+    if (searchQuery === debouncedSearchQuery) return
+    const timer = setTimeout(() => {
+      setCurrentPage(1)
+      setDebouncedSearchQuery(searchQuery)
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [searchQuery, debouncedSearchQuery])
 
-  async function addEntry(content: string, subtitle: string, date: Date, files: File[]): Promise<boolean> {
-    const entryDate = date || new Date()
-    const defaultSubtitle = subtitle || entryDate.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    try {
-      const result = await insertDiaryEntry({ date: entryDate, subtitle: defaultSubtitle, content, images: [] })
-      if (!result.success || !result.data) { toast.error(result.message || '添加日记失败，请重试'); return false }
-      if (files.length > 0) result.data.images = await uploadDiaryImages(files, result.data.id)
-      setEntries((current) => [convertToEntry(result.data!), ...current])
-      toast.success('日记添加成功')
-      setView('list'); setCurrentPage(1)
-      return true
-    } catch (error) { console.error('Failed to add entry:', error); toast.error(`添加日记失败${error instanceof Error ? `: ${error.message}` : '，请重试'}`); return false }
+  useEffect(() => {
+    if (view !== 'list' || !authReady) return
+    const controller = new AbortController()
+    void loadEntries(controller.signal)
+    return () => controller.abort()
+  }, [view, authReady, loadEntries, revision])
+
+  useEffect(() => {
+    if (authReady) void loadCalendarEntries()
+  }, [authReady, isGuest, loadCalendarEntries])
+
+  function reportCleanup(paths: string[]) {
+    if (paths.length) toast.warning(`数据库已更新，但照片清理未完成：${paths.join('、')}`, { duration: Infinity })
   }
 
-  async function updateEntry(id: number, content: string, subtitle: string, date: Date, files: File[]): Promise<boolean> {
+  async function saveEntry(content: string, subtitle: string, date: Date, photos: DiaryPhoto[], draft: DiaryDraft) {
+    const creating = view === 'new'
     try {
-      let imagePaths = selectedEntry?.id === id ? selectedEntry.imagePaths : entries.find((entry) => entry.id === id)?.imagePaths || []
-      if (files.length > 0) imagePaths = [...imagePaths, ...await uploadDiaryImages(files, id)]
-      const converted = convertToEntry(await updateDiaryEntry(id, { content, subtitle, date, images: imagePaths }))
-      setEntries((current) => current.map((entry) => entry.id === id ? converted : entry))
-      setSelectedEntry(converted); setView('detail'); toast.success('日记更新成功')
+      const title = subtitle || date.toLocaleString('en-US', {
+        month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      })
+      const result = await saveDiaryDraft(draft, content, creating ? title : subtitle, date, photos)
+      const saved = convertToEntry(result.entry)
+      reportCleanup(result.residualPaths)
+      if (creating) {
+        setCurrentPage(1)
+        setSelectedDate(null)
+        setView('list')
+      } else {
+        setSelectedEntry(saved)
+        setView('detail')
+      }
+      toast.success('日记保存成功')
       return true
-    } catch (error) { console.error('Failed to update entry:', error); toast.error(`更新日记失败${error instanceof Error ? `: ${error.message}` : '，请重试'}`); return false }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '请重试'
+      toast.error(creating && draft.id ? `正文已保存，照片未提交。请在当前页面重试：${message}` : `保存失败：${message}`)
+      return false
+    } finally {
+      if (draft.id) void loadCalendarEntries()
+    }
   }
 
   async function deleteEntry(id: number) {
     try {
-      await deleteDiaryEntry(id)
+      reportCleanup((await deleteDiaryEntry(id)).residualPaths)
+      void loadCalendarEntries()
+      setRevision(value => value + 1)
       setEntries((current) => current.filter((entry) => entry.id !== id))
       if (selectedEntry?.id === id) { setView('list'); setSelectedEntry(null) }
       toast.success('日记删除成功')
@@ -138,12 +166,12 @@ export function useDiaryController() {
   }
 
   async function selectCalendarDate(date: Date) {
-    setSelectedDate(date)
+    setSelectedDate(null)
     const exists = allEntries.some((entry) => entry.date.toDateString() === date.toDateString())
     if (!exists) {
       if (isGuest) return void toast.error('暂无权限查看')
       if (!auth.isAdmin) return void toast.info('当天没有日记内容')
-      setView('list'); toast.info(`没有找到${date.toLocaleDateString()}的日记，是否创建新日记？`, { action: { label: '创建日记', onClick: () => setView('new') } }); return
+      setView('list'); toast.info(`没有找到${date.toLocaleDateString()}的日记，是否创建新日记？`, { action: { label: '创建日记', onClick: () => { setSelectedDate(date); setView('new') } } }); return
     }
     setLoading(true)
     try {
@@ -159,6 +187,7 @@ export function useDiaryController() {
   }
 
   function mergeEntry(id: number, updates: Partial<Entry>) {
+    if (updates.subtitle !== undefined) void loadCalendarEntries()
     setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, ...updates } : entry))
     setSelectedEntry((current) => current?.id === id ? { ...current, ...updates } : current)
   }
@@ -169,8 +198,9 @@ export function useDiaryController() {
 
   return {
     auth, isGuest, entries, allEntries, entriesPerPage, totalEntriesCount, totalPages: Math.ceil(totalEntriesCount / entriesPerPage),
-    view, setView, searchQuery, setSearchQuery, selectedDate, setSelectedDate, selectedEntry, setSelectedEntry, loading,
-    currentPage, setCurrentPage, currentCalendarDate, setCurrentCalendarDate, addEntry, updateEntry, deleteEntry,
-    loadEntries, navigateToEntry, openEntryById, selectCalendarDate, mergeEntry, navigation,
+    view, setView, searchQuery, setSearchQuery, selectedDate, setSelectedDate, selectedEntry, setSelectedEntry,
+    loading: loading || (view === 'list' && listLoading),
+    currentPage, setCurrentPage, currentCalendarDate, setCurrentCalendarDate, saveEntry, deleteEntry,
+    navigateToEntry, openEntryById, selectCalendarDate, mergeEntry, navigation,
   }
 }

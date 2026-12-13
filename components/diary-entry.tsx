@@ -1,5 +1,7 @@
 "use client"
 
+import { diaryDate } from "@/lib/diaryDate"
+import { localDateInputValue } from "@/lib/dateInput"
 import type React from "react"
 
 import { useState, useRef, useEffect } from "react"
@@ -9,11 +11,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
 import { ImageIcon, XIcon } from "@/components/icons"
+import { toast } from 'sonner'
+import { discardDiaryUploads, type DiaryDraft, type DiaryPhoto } from '@/lib/diaryApi'
 import type { Entry } from "@/hooks/useDiaryController"
 
 type DiaryEntryProps = {
   entry?: Entry
-  onSave: (content: string, subtitle: string, date: Date, files: File[]) => Promise<boolean>
+  onSave: (content: string, subtitle: string, date: Date, images: DiaryPhoto[], draft: DiaryDraft) => Promise<boolean>
   onCancel: () => void
 }
 
@@ -21,10 +25,12 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
   const [content, setContent] = useState(entry?.content || "")
   const [subtitle, setSubtitle] = useState(entry?.subtitle || "")
   const [date, setDate] = useState(
-    entry?.date ? entry.date.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+    localDateInputValue(entry?.date ?? new Date()),
   )
-  const [images, setImages] = useState<{ file: File | null; url: string }[]>(
-    entry?.images ? entry.images.map(url => ({ file: null, url })) : []
+  const draft = useRef<DiaryDraft>({ id: entry?.id || undefined, original: entry?.imagePaths ?? [], attempted: new Set(), uploaded: new Map() })
+  const [retry, setRetry] = useState(false)
+  const [images, setImages] = useState<DiaryPhoto[]>(
+    entry?.images ? entry.images.map((url, i) => ({ path: entry.imagePaths[i], url })) : []
   )
   const [isSaving, setIsSaving] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -38,7 +44,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
     }
   }, [])
 
-  const maxDate = new Date().toISOString().split('T')[0]
+  const maxDate = localDateInputValue(new Date())
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -52,7 +58,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
       const additions = filesToProcess.map((file) => {
         const url = URL.createObjectURL(file)
         previewUrls.current.add(url)
-        return { file, url }
+        return { file, url, token: crypto.randomUUID() }
       })
       setImages((prev) => [...prev, ...additions])
     }
@@ -80,19 +86,31 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
     })
   }
 
+  async function cancel() {
+    setIsSaving(true)
+    try {
+      const residual = await discardDiaryUploads(draft.current)
+      if (residual.length) toast.warning(`未清理的照片：${residual.join('、')}`)
+      if (!entry?.id && draft.current.id) toast.info('已保留保存成功的日记正文')
+      onCancel()
+    } catch {
+      toast.error('未提交照片清理失败，请重试')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const handleSave = async () => {
     if (content.trim() && !isSaving) {
       setIsSaving(true)
       try {
-        // 统一使用UTC时区处理日期
-        const utcDate = new Date(date);
-        // 提取文件对象（排除已有的 Storage URL）
-        const files = images.filter(img => img.file).map(img => img.file!).filter(Boolean)
-        const success = await onSave(content, subtitle.trim(), utcDate, files)
+        const selectedDay = diaryDate(date)
+        const success = await onSave(content, subtitle.trim(), selectedDay, images, draft.current)
+        if (!success && draft.current.id && images.some(image => 'file' in image)) setRetry(true)
         if (success) {
           setContent("")
           setSubtitle("")
-          setDate(new Date().toISOString().split('T')[0])
+          setDate(localDateInputValue(new Date()))
           previewUrls.current.forEach(url => URL.revokeObjectURL(url))
           previewUrls.current.clear()
           setImages([])
@@ -113,15 +131,17 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
 
   return (
     <Card className="p-6">
-      <div className="space-y-4">
+      <fieldset disabled={isSaving} className="space-y-4 min-w-0">
         <div className="space-y-3">
           <div>
             <label className="mb-2 block text-sm font-medium text-foreground">Date</label>
+            {!!entry?.images.length && <p className="text-sm">已有照片的日记不能更改日期</p>}
             <Input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
               max={maxDate}
+              disabled={!!entry?.images.length || isSaving || retry}
               className="w-full"
             />
           </div>
@@ -221,15 +241,15 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
           </div>
 
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onCancel}>
+            <Button variant="outline" onClick={cancel}>
               Cancel
             </Button>
             <Button onClick={handleSave} disabled={!content.trim() || isSaving}>
-              {isSaving ? "Saving" : entry ? "Update Entry" : "Save Entry"}
+              {isSaving ? "Saving" : retry ? "重试保存" : entry?.id ? "Update Entry" : "Save Entry"}
             </Button>
           </div>
         </div>
-      </div>
+      </fieldset>
     </Card>
   )
 }

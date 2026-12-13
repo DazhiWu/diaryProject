@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { generateCSV } from '@/app/api/diary-download/route'
+import { generateCSV } from '@/lib/server/diaryCsv'
 
 describe('diary CSV generation', () => {
   it('escapes quotes and line breaks and neutralizes spreadsheet formulas', () => {

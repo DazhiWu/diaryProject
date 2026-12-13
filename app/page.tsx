@@ -14,9 +14,15 @@ import { KnowledgeBase } from '@/components/knowledge-base'
 import { Pagination } from '@/components/pagination'
 import { Spinner } from '@/components/ui/spinner'
 import YearlySummary from '@/components/yearly-summary'
+import { AuthContext, useSession } from '@/hooks/useAuth'
 import { useDiaryController } from '@/hooks/useDiaryController'
 
 export default function DiaryApp() {
+  const auth = useSession()
+  return <AuthContext.Provider value={auth}><DiaryContent /></AuthContext.Provider>
+}
+
+function DiaryContent() {
   const controller = useDiaryController()
   const [detailReturnView, setDetailReturnView] = useState<'list' | 'knowledge'>('list')
   const [knowledgeMounted, setKnowledgeMounted] = useState(false)
@@ -24,7 +30,7 @@ export default function DiaryApp() {
     auth, isGuest, entries, allEntries, entriesPerPage, totalEntriesCount, totalPages,
     view, setView, searchQuery, setSearchQuery, selectedDate, setSelectedDate, selectedEntry, setSelectedEntry,
     loading, currentPage, setCurrentPage, currentCalendarDate, setCurrentCalendarDate,
-    addEntry, updateEntry, deleteEntry, loadEntries, navigateToEntry, openEntryById, selectCalendarDate, mergeEntry, navigation,
+    saveEntry, deleteEntry, navigateToEntry, openEntryById, selectCalendarDate, mergeEntry, navigation,
   } = controller
 
   useEffect(() => {
@@ -56,18 +62,15 @@ export default function DiaryApp() {
       ) : view === 'new' ? (
         <DiaryEntryComponent
           entry={selectedDate ? { id: 0, date: selectedDate, subtitle: '', content: '', images: [], imagePaths: [], modifiedAt: new Date() } : undefined}
-          onSave={addEntry}
-          onCancel={() => setView('list')}
+          onSave={saveEntry}
+          onCancel={() => { setSelectedDate(null); setView('list') }}
         />
       ) : view === 'edit' && selectedEntry ? (
-        <DiaryEntryComponent entry={selectedEntry} onSave={(content, subtitle, date, files) => updateEntry(selectedEntry.id, content, subtitle, date, files)} onCancel={() => setView('detail')} />
+        <DiaryEntryComponent entry={selectedEntry} onSave={saveEntry} onCancel={() => setView('detail')} />
       ) : view === 'detail' && selectedEntry ? (
         <DiaryDetail
           entry={selectedEntry}
-          onBack={() => {
-            setView(detailReturnView)
-            if (detailReturnView === 'list') void loadEntries()
-          }}
+          onBack={() => setView(detailReturnView)}
           onDelete={deleteEntry}
           onEdit={(entry) => { setSelectedEntry(entry); setView('edit') }}
           onUpdateEntry={mergeEntry}

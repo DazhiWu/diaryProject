@@ -1,3 +1,5 @@
+import { diaryDate } from '@/lib/diaryDate'
+import { localDateInputValue } from '@/lib/dateInput'
 import { compressImage } from './imageHandler'
 
 // 健康状况类型定义
@@ -101,10 +103,6 @@ export type SupabaseDiaryEntry = {
 
 type DiaryApiRow = SupabaseDiaryEntry
 
-function dateKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
 async function requestDiaryApi<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init)
   if (!response.ok) {
@@ -115,10 +113,9 @@ async function requestDiaryApi<T>(path: string, init?: RequestInit): Promise<T> 
 }
 
 function convertFromSupabase(entry: SupabaseDiaryEntry): DiaryEntry {
-  // 统一使用UTC时区处理日期
   return {
     id: entry.id,
-    date: new Date(entry.date), // 直接使用UTC日期
+    date: diaryDate(entry.date),
     subtitle: entry.subtitle,
     content: entry.content,
     images: entry.image_paths,
@@ -130,11 +127,9 @@ function convertFromSupabase(entry: SupabaseDiaryEntry): DiaryEntry {
 function convertToSupabase(entry: Partial<DiaryEntry>): Partial<SupabaseDiaryEntry> {
   const result: Partial<SupabaseDiaryEntry> = {};
   
-  // 统一使用UTC时区处理日期
   // 只有在entry.date存在时才生成date字段，避免在更新操作中意外更改日期
   if (entry.date) {
-    // 使用toISOString的日期部分，确保日期正确保存到UTC数据库
-    result.date = entry.date.toISOString().split('T')[0];
+    result.date = localDateInputValue(entry.date);
   }
   
   result.subtitle = entry.subtitle;
@@ -152,12 +147,12 @@ function convertToSupabase(entry: Partial<DiaryEntry>): Partial<SupabaseDiaryEnt
 // 获取日历视图所需的关键字段（包含subtitle以支持标题检测）
 export async function fetchCalendarEntries(): Promise<{id: number; date: Date; subtitle?: string | null}[]> {
   const entries = await requestDiaryApi<Array<{ id: number; date: string; subtitle?: string | null }>>('/api/diaries/calendar')
-  return entries.map((entry) => ({ ...entry, date: new Date(entry.date) }))
+  return entries.map((entry) => ({ ...entry, date: diaryDate(entry.date) }))
 }
 
 // 根据日期查询完整的日记条目
 export async function fetchDiaryEntryByDate(date: Date): Promise<DiaryEntry | null> {
-  try { return convertFromSupabase(await requestDiaryApi<DiaryApiRow>(`/api/diaries?date=${encodeURIComponent(dateKey(date))}`)) } catch { return null }
+  try { return convertFromSupabase(await requestDiaryApi<DiaryApiRow>(`/api/diaries?date=${encodeURIComponent(localDateInputValue(date))}`)) } catch { return null }
 }
 
 export async function fetchDiaryEntryById(id: number): Promise<DiaryEntry> {
@@ -174,51 +169,71 @@ export async function fetchDiaryEntryById(id: number): Promise<DiaryEntry> {
 export async function fetchDiaryEntriesWithPagination(
   page: number = 1,
   pageSize: number = 10,
-  searchQuery?: string
+  searchQuery?: string,
+  signal?: AbortSignal,
 ): Promise<{ entries: DiaryEntry[], totalCount: number }> {
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (searchQuery?.trim()) query.set('search', searchQuery.trim())
-  const result = await requestDiaryApi<{ entries: DiaryApiRow[]; totalCount: number }>(`/api/diaries?${query}`)
+  const result = await requestDiaryApi<{ entries: DiaryApiRow[]; totalCount: number }>(`/api/diaries?${query}`, { signal })
   return { entries: result.entries.map(convertFromSupabase), totalCount: result.totalCount }
 }
 
-export async function insertDiaryEntry(entry: Partial<DiaryEntry>): Promise<{ success: boolean; data?: DiaryEntry; message?: string }> {
-  try {
-    const data = await requestDiaryApi<DiaryApiRow>('/api/diaries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(convertToSupabase(entry)) })
-    return { success: true, data: convertFromSupabase(data) }
-  } catch (error) {
-    console.error('Failed to insert diary entry:', error)
-    return { success: false, message: '添加日记时发生未知错误' }
+export type DiaryPhoto = { url: string; path: string } | { url: string; file: File; token: string }
+export type DiaryDraft = {
+  id?: number
+  original: string[]
+  attempted: Set<string>
+  uploaded: Map<string, string>
+}
+
+export function deleteDiaryEntry(id: number) {
+  return requestDiaryApi<{ residualPaths: string[] }>(`/api/diaries/${id}`, { method: 'DELETE' })
+}
+
+async function uploadPhoto(id: number, date: string, photo: Extract<DiaryPhoto, { file: File }>) {
+  const form = new FormData()
+  form.set('token', photo.token)
+  form.set('date', date)
+  form.set('file', await compressImage(photo.file))
+  const { path } = await requestDiaryApi<{ path: string }>(`/api/diaries/${id}/images`, { method: 'POST', body: form })
+  return path
+}
+
+export async function saveDiaryDraft(
+  draft: DiaryDraft, content: string, subtitle: string, date: Date, photos: DiaryPhoto[],
+  upload = uploadPhoto,
+) {
+  const headers = { 'Content-Type': 'application/json' }
+  const values = convertToSupabase({ date, content, subtitle, images: [] })
+  if (!draft.id) {
+    const row = await requestDiaryApi<DiaryApiRow>('/api/diaries', {
+      method: 'POST', headers, body: JSON.stringify(values),
+    })
+    draft.id = row.id
+    if (!photos.length) return { entry: convertFromSupabase(row), residualPaths: [] }
   }
-}
-
-export async function updateDiaryEntry(id: number, entry: Partial<DiaryEntry>): Promise<DiaryEntry> {
-  return convertFromSupabase(await requestDiaryApi<DiaryApiRow>(`/api/diaries/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(convertToSupabase(entry)) }))
-}
-
-export async function deleteDiaryEntry(id: number): Promise<void> {
-  await requestDiaryApi<void>(`/api/diaries/${id}`, { method: 'DELETE' })
-}
-
-/**
- * 上传日记图片
- * @param files 图片文件数组
- * @param date 日记日期
- * @returns 上传后的图片路径数组
- */
-export async function uploadDiaryImages(files: File[], diaryId: number): Promise<string[]> {
-  try {
-    const paths: string[] = []
-    for (const file of files) {
-      const form = new FormData()
-      form.set('file', await compressImage(file))
-      const result = await requestDiaryApi<{ ok: boolean; path?: string; residualPaths?: string[] }>(`/api/diaries/${diaryId}/images`, { method: 'POST', body: form })
-      if (!result.ok || !result.path) throw new Error(result.residualPaths?.length ? `媒体清理未完成: ${result.residualPaths.join(', ')}` : '日记图片上传失败')
-      paths.push(result.path)
+  const paths: string[] = []
+  for (const photo of photos) {
+    if ('path' in photo) {
+      paths.push(photo.path)
+      continue
     }
-    return paths
-  } catch (error) {
-    console.error('上传日记图片失败:', error)
-    throw error
+    draft.attempted.add(photo.token)
+    const path = draft.uploaded.get(photo.token) ?? await upload(draft.id, localDateInputValue(date), photo)
+    draft.uploaded.set(photo.token, path)
+    paths.push(path)
   }
+  const result = await requestDiaryApi<{ entry: DiaryApiRow; residualPaths: string[] }>(`/api/diaries/${draft.id}`, {
+    method: 'PATCH', headers,
+    body: JSON.stringify({ ...values, image_paths: paths, expected: draft.original, staged: [...draft.attempted] }),
+  })
+  return { entry: convertFromSupabase(result.entry), residualPaths: result.residualPaths }
+}
+
+export async function discardDiaryUploads(draft: DiaryDraft) {
+  if (!draft.id || !draft.attempted.size) return []
+  const result = await requestDiaryApi<{ residualPaths: string[] }>(`/api/diaries/${draft.id}/images`, {
+    method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify([...draft.attempted]),
+  })
+  return result.residualPaths
 }

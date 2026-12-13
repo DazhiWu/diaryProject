@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 type AuthLevel = 'guest' | 'viewer' | 'admin';
 
@@ -11,7 +11,15 @@ interface AuthHook {
   authenticateUser: (password: string) => Promise<boolean>;
 }
 
-export const useAuth = (): AuthHook => {
+export const AuthContext = createContext<AuthHook | null>(null)
+
+export function useAuth(): AuthHook {
+  const session = useContext(AuthContext)
+  if (!session) throw new Error('Missing session provider')
+  return session
+}
+
+export const useSession = (): AuthHook => {
   const [authLevel, setAuthLevel] = useState<AuthLevel>('guest');
   const [isLoading, setIsLoading] = useState(true);
 

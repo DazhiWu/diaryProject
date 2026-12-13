@@ -4,18 +4,14 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
-  addAIAnalysisOpinion,
-  addAIAnalysisSection,
+  saveYearlyAnalysis,
   addImportantEvent,
   addInvestmentImage,
-  deleteAIAnalysisOpinion,
   deleteAIAnalysisSection,
   deleteImportantEvent,
   deleteInvestmentImage,
-  fetchInvestmentImages,
   fetchYearlySummary,
   importYearlyDiaryPhoto,
-  updateAIAnalysisSection,
   updateImportantEvent,
   type AIAnalysisSection,
   type DiaryPhoto,
@@ -35,7 +31,6 @@ function emptySummary(year: string): YearlySummary {
 export function useYearlySummaryController(year: string) {
   const [summary, setSummary] = useState<YearlySummary>(() => emptySummary(year))
   const [isLoading, setIsLoading] = useState(false)
-  const [isImagesLoading, setIsImagesLoading] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -46,17 +41,6 @@ export function useYearlySummaryController(year: string) {
       .finally(() => { if (active) setIsLoading(false) })
     return () => { active = false }
   }, [year])
-
-  useEffect(() => {
-    if (isLoading) return
-    let active = true
-    setIsImagesLoading(true)
-    void fetchInvestmentImages(year)
-      .then((images) => { if (active) setSummary((current) => ({ ...current, investmentImages: images })) })
-      .catch((error) => console.error('Error loading investment images:', error))
-      .finally(() => { if (active) setIsImagesLoading(false) })
-    return () => { active = false }
-  }, [year, isLoading])
 
   async function saveEvent(editing: ImportantEvent | null, form: EventForm) {
     try {
@@ -76,15 +60,7 @@ export function useYearlySummaryController(year: string) {
 
   async function saveAnalysis(editing: AIAnalysisSection | null, form: AnalysisForm) {
     try {
-      const saved = editing
-        ? await updateAIAnalysisSection(Number(editing.id), { title: form.title, content: form.content }, year)
-        : await addAIAnalysisSection(year, { title: form.title, content: form.content })
-      if (editing) for (const existing of editing.opinions) await deleteAIAnalysisOpinion(Number(existing.id), year)
-      const opinions = []
-      for (const item of form.opinions.filter((opinion) => opinion.content.trim() || opinion.analysis.trim())) {
-        opinions.push(await addAIAnalysisOpinion(Number(saved.id), { content: item.content, analysis: item.analysis }, year))
-      }
-      saved.opinions = opinions
+      const saved = await saveYearlyAnalysis(year, editing ? Number(editing.id) : null, form)
       setSummary((current) => {
         const analyses = editing ? current.aiAnalyses.map((analysis) => analysis.id === editing.id ? saved : analysis) : [...current.aiAnalyses, saved]
         analyses.sort((left, right) => new Date(left.created_at ?? 0).getTime() - new Date(right.created_at ?? 0).getTime())
@@ -125,5 +101,5 @@ export function useYearlySummaryController(year: string) {
     return result.residualPaths
   }
 
-  return { summary, isLoading, isImagesLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage, removeImage }
+  return { summary, isLoading, isImagesLoading: isLoading, saveEvent, removeEvent, saveAnalysis, removeAnalysis, uploadImage, importDiaryImage, removeImage }
 }

@@ -1,21 +1,27 @@
 import { NextResponse } from 'next/server'
 
-import { createDiaryRepository, getDiaryById } from '@/lib/server/diaryAccess'
+import { diaryError, diaryId, type DiaryContext } from '@/lib/server/diaryRoute'
+import { getDiaryById } from '@/lib/server/diaryAccess'
 import { assertAllowedOrigin } from '@/lib/server/origin'
 import { HttpError, readSession, requireAdmin } from '@/lib/server/session'
-import { getSupabaseAdmin } from '@/lib/server/supabaseAdmin'
+import { mutateDiary } from '@/lib/server/diaryMutation'
+import { assertDiaryImagePathMatchesDate } from '@/lib/server/pathRules'
 import { exactDateField, FIELD_LIMITS, readJsonBody, REQUEST_LIMITS, stringArrayField, stringField } from '@/lib/server/requestLimits'
 
-function idFrom(params: { id: string }) { const id = Number(params.id); if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, 'Invalid diary id'); return id }
-function responseFor(error: unknown) { return error instanceof HttpError ? NextResponse.json({ error: error.message }, { status: error.status }) : NextResponse.json({ error: 'Request failed' }, { status: 500 }) }
-
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  try { const id = idFrom(await params); const session = await readSession(request.headers.get('cookie')); return NextResponse.json(await getDiaryById(id, session?.role ?? 'guest', await createDiaryRepository())) } catch (error) { return responseFor(error) }
+export async function GET(request: Request, { params }: DiaryContext) {
+  try {
+    const session = await readSession(request.headers.get('cookie'))
+    return NextResponse.json(await getDiaryById(diaryId(await params), session?.role ?? 'guest'))
+  } catch (error) {
+    return diaryError(error)
+  }
 }
 
-export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function PATCH(request: Request, { params }: DiaryContext) {
   try {
-    const id = idFrom(await params); await assertAllowedOrigin(request); requireAdmin(await readSession(request.headers.get('cookie')))
+    const id = diaryId(await params)
+    await assertAllowedOrigin(request)
+    requireAdmin(await readSession(request.headers.get('cookie')))
     const body = await readJsonBody(request, REQUEST_LIMITS.diaryJson) as Record<string, unknown> | null
     if (!body) throw new HttpError(400, 'Invalid diary')
     const values = {
@@ -23,15 +29,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       content: stringField(body.content, 'diary content', { min: 1, max: FIELD_LIMITS.diaryContent }),
       subtitle: stringField(body.subtitle, 'diary subtitle', { max: FIELD_LIMITS.diarySubtitle }),
       image_paths: stringArrayField(body.image_paths, 'diary image paths', FIELD_LIMITS.diaryImages),
-      modifiedAt: new Date().toISOString(),
+      staged: stringArrayField(body.staged ?? [], 'staged photos', 256),
     }
-    const { data, error } = await (await getSupabaseAdmin()).from('diaryContent').update(values).eq('id', id).select('id, date, subtitle, content, image_paths, modifiedAt, created_at').maybeSingle()
-    if (error) { if (error.code === '23505') return NextResponse.json({ error: 'A diary already exists for this date' }, { status: 409 }); throw new Error('Diary write failed') }
-    if (!data) throw new HttpError(404, 'Diary not found')
-    return NextResponse.json(data)
-  } catch (error) { return responseFor(error) }
+    const expected = stringArrayField(body.expected, 'original images', FIELD_LIMITS.diaryImages)
+    for (const path of values.image_paths) assertDiaryImagePathMatchesDate(path, values.date)
+    if (new Set(values.image_paths).size !== values.image_paths.length) throw new HttpError(400, 'Duplicate images')
+    return NextResponse.json(await mutateDiary(id, values, expected))
+  } catch (error) {
+    return diaryError(error)
+  }
 }
 
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  try { const id = idFrom(await params); await assertAllowedOrigin(request); requireAdmin(await readSession(request.headers.get('cookie'))); const supabase = await getSupabaseAdmin(); const { error: analysisError } = await supabase.from('diary_AI_analysis').delete().eq('diary_id', id); if (analysisError) throw new Error('Diary delete failed'); const { error } = await supabase.from('diaryContent').delete().eq('id', id); if (error) throw new Error('Diary delete failed'); return new Response(null, { status: 204 }) } catch (error) { return responseFor(error) }
+export async function DELETE(request: Request, { params }: DiaryContext) {
+  try {
+    await assertAllowedOrigin(request)
+    requireAdmin(await readSession(request.headers.get('cookie')))
+    return NextResponse.json(await mutateDiary(diaryId(await params), null, null))
+  } catch (error) {
+    return diaryError(error)
+  }
 }
