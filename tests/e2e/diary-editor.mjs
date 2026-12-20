@@ -17,6 +17,10 @@ try {
   }
   let sessionReads = 0
   let listReads = 0
+  const created = []
+  const uploads = []
+  const commits = []
+  let titles = 0
   let saved
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
@@ -29,6 +33,26 @@ try {
       return reply({ role: 'admin' })
     }
     if (path === '/api/diaries/calendar') return reply([row])
+    if (path === '/api/diaries/title') {
+      titles++
+      return reply({ subtitle: 'Test title' })
+    }
+    if (path === '/api/diaries' && route.request().method() === 'POST') {
+      const data = route.request().postDataJSON()
+      created.push(data.date)
+      return reply({ ...data, id: created.length + 1 })
+    }
+    if (/^\/api\/diaries\/[23]\/images$/.test(path)) {
+      const body = route.request().postDataBuffer().toString('latin1')
+      uploads.push(body.match(/filename="([^"]+)"/)?.[1])
+      if (uploads.length === 3) return route.fulfill({ status: 500, json: { error: 'offline' } })
+      return reply({ path: uploads.at(-1) })
+    }
+    if (/^\/api\/diaries\/[23]$/.test(path) && route.request().method() === 'PATCH') {
+      const data = route.request().postDataJSON()
+      commits.push([data.date, data.image_paths])
+      return reply({ entry: { ...data, id: Number(path.at(-1)) }, residualPaths: [] })
+    }
     if (path === '/api/diaries') {
       listReads++
       return reply({ entries: [row], totalCount: 1 })
@@ -60,6 +84,29 @@ try {
   assert.equal(await date.inputValue(), '2027-01-12')
   assert.equal(await date.getAttribute('max'), '2027-01-13')
   await button('Cancel').click()
+  await button('写日记').click()
+  await button('自动填写').click()
+  const source = page.locator('#diary-source')
+  const days = ['【致致日记2027.1.10】\nFirst', '【致致日记2027.1.11】\nSecond']
+  await source.fill(days.join('\n'))
+  const photo = name => ({
+    name: name + '.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  })
+  const pickers = page.locator('fieldset input[type=file]')
+  await pickers.nth(0).setInputFiles([photo('a'), photo('b')])
+  await button('第 2 张照片前移').click()
+  await pickers.nth(1).setInputFiles(photo('c'))
+  await source.fill(days[0])
+  assert.equal(await button('自动填写并保存').isDisabled(), true)
+  await source.fill(days.reverse().join('\n'))
+  await button('自动填写并保存').click()
+  await button('重试保存').click()
+  await source.waitFor({ state: 'detached' })
+  assert.equal(titles, 2)
+  assert.deepEqual(created, ['2027-01-11', '2027-01-10'])
+  assert.deepEqual(uploads, ['c.webp', 'b.webp', 'a.webp', 'a.webp'])
+  assert.deepEqual(commits, [['2027-01-11', ['c.webp']], ['2027-01-10', ['b.webp', 'a.webp']]])
   await button('年度总结').click()
   await page.locator('select option[value="2027"]').waitFor({ state: 'attached' })
   assert.equal(sessionReads, 1)

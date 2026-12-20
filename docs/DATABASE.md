@@ -133,7 +133,7 @@ The two former global `storage.objects` policies were removed in Batch 5. Platfo
 ### `Diary_Images`
 
 - Diary images use `<year>/<yyyymmdd>_<index>.webp`.
-- Browser compression limits width to 1920px and writes WebP at quality `0.8`.
+- Browser compression preserves aspect ratio within 1920 x 4096 pixels and writes WebP at quality `0.8`. Browsers without native WebP export load a local WebAssembly encoder on demand.
 - Relative paths are stored in `diaryContent.image_paths`. The legacy bucket rename preserves all object paths and bytes, so diary metadata and the media-proxy URLs keep their existing paths.
 - `reserve_diary_upload` associates one UUID with one diary and one date-based path in `private.diary_uploads`. Only a server-authorized admin can stage files. Uploads are insert-only. A retry can recognize an existing object at its reserved path.
 - `save_diary_media` locks the diary, checks the expected order, verifies new paths against reservations and Storage metadata, and commits the ordered array together with the text. A stale image list fails with HTTP 409. Deleting a diary removes the AI analysis and diary rows in one transaction. The server cleans removed paths only in `Diary_Images` after commit and reports failures.
