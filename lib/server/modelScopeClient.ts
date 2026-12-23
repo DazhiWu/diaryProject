@@ -143,7 +143,43 @@ const RETRYABLE_PROVIDER_ERROR_CODES = new Set([
   'MODEL_NOT_SUPPORTED',
   'MODEL_OVERLOADED',
   'MODEL_UNAVAILABLE',
+  'MODEL_DISABLED',
+  'MODEL_DEPRECATED',
+  'MODEL_OFFLINE',
+  'MODEL_NOT_AVAILABLE',
+  'MODEL_PERMISSION_DENIED',
+  'MODEL_SERVICE_UNAVAILABLE',
 ])
+
+function isModelErrorCode(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const code = value.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/[.-]/g, '_')
+  return RETRYABLE_PROVIDER_ERROR_CODES.has(code.toUpperCase())
+}
+
+// Inspect only explicit model failures. Never put provider messages into log metadata.
+function hasModelFailureDetails(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const value = error as {
+    message?: unknown
+    code?: unknown
+    type?: unknown
+    error?: { message?: unknown; code?: unknown; type?: unknown }
+  }
+  const detail = value.error
+  const raw = detail?.message ?? value.message
+  const message = typeof raw === 'string' ? raw.slice(0, 512).replace(/^(?:400|403)\s+/, '').trim() : ''
+  if (/invalid api key|incorrect api key|invalid token|authentication failed|insufficient quota|账号欠费|密钥无效|额度耗尽/i.test(message)) return false
+  const codes = [value.code, value.type, detail?.code, detail?.type]
+  if (codes.some(code => typeof code === 'string' && /^(?:invalid_api_key|invalid_token|authentication_error|insufficient_quota|quota_exceeded)$/i.test(code))) return false
+  if (codes.some(isModelErrorCode)) return true
+  return [
+    /^(?:(?:the|this|requested|specified)\s+){0,2}model(?:\s+(?!parameter\b|field\b|argument\b)[`'"\w./:-]{1,160})?\s+(?:(?:is|has been)\s+)?(?:(?:currently|temporarily)\s+)?(?:not found|does not exist|not available|unavailable|no longer available|offline|disabled|discontinued|decommissioned|deprecated|retired|overloaded|not supported|access denied)\b/i,
+    /^(?:you (?:do not|don't) have (?:access|permission) to (?:use |access )?|access denied (?:for|to) )(?:the |this )?model\b/i,
+    /^(?:该|当前|指定的?)?模型\s*[`'"\w./:-]{0,160}\s*(?:已经|已被|已|暂时|当前)?(?:下线|下架|停用|停止服务|不存在|不可用|未开放|无访问权限)/,
+    /^(?:您|你|当前用户)?(?:没有权限|无权|无权限)(?:访问|调用|使用)(?:该|此)?模型/,
+  ].some(pattern => pattern.test(message))
+}
 
 export function parseModelScopeChatModels(raw: string | undefined): string[] {
   return (raw ?? '')
@@ -164,13 +200,13 @@ export function isRetryableModelScopeRequestError(error: unknown): boolean {
   if (modelScopeSdkErrorName(error)) return true
   const metadata = safeModelScopeErrorMetadata(error)
   if (metadata.status === 401) return false
-  const normalizedCode = metadata.code?.toUpperCase()
+  if (metadata.status === 400 || metadata.status === 403) return hasModelFailureDetails(error)
   const retryableStatus = metadata.status !== undefined
     && (RETRYABLE_HTTP_STATUSES.has(metadata.status) || metadata.status >= 500)
   return retryableStatus
     || RETRYABLE_ERROR_NAMES.has(metadata.name)
     || (metadata.code !== undefined && RETRYABLE_ERROR_CODES.has(metadata.code))
-    || (normalizedCode !== undefined && RETRYABLE_PROVIDER_ERROR_CODES.has(normalizedCode))
+    || isModelErrorCode(metadata.code)
 }
 
 type ModelScopeChatResponse = {

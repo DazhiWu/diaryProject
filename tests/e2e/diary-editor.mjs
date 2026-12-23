@@ -35,10 +35,16 @@ try {
     if (path === '/api/diaries/calendar') return reply([row])
     if (path === '/api/diaries/title') {
       titles++
+      if (titles > 2) return route.fulfill({ status: 502, json: { error: 'AI unavailable' } })
       return reply({ subtitle: 'Test title' })
     }
     if (path === '/api/diaries' && route.request().method() === 'POST') {
       const data = route.request().postDataJSON()
+      if (data.date === '2026-12-21') return route.fulfill({ status: 409, json: { error: 'duplicate' } })
+      if (data.date === '2026-12-22') {
+        assert.equal(data.subtitle, data.date)
+        assert.deepEqual(data.image_paths, [])
+      }
       created.push(data.date)
       return reply({ ...data, id: created.length + 1 })
     }
@@ -107,6 +113,17 @@ try {
   assert.deepEqual(created, ['2027-01-11', '2027-01-10'])
   assert.deepEqual(uploads, ['c.webp', 'b.webp', 'a.webp', 'a.webp'])
   assert.deepEqual(commits, [['2027-01-11', ['c.webp']], ['2027-01-10', ['b.webp', 'a.webp']]])
+  await button('写日记').click()
+  await button('自动填写').click()
+  await source.fill('【致致日记2026.12.21】\nDuplicate')
+  await button('自动填写并保存').click()
+  await page.locator('[role=status]').filter({ hasText: '该日期已有日记' }).first().waitFor()
+  assert.match(await source.inputValue(), /Duplicate/)
+  await source.fill('【致致日记2026.12.22】\nText only')
+  await button('自动填写并保存').click()
+  await source.waitFor({ state: 'detached' })
+  assert.equal(created.at(-1), '2026-12-22')
+  assert.equal(uploads.length, 4)
   await button('年度总结').click()
   await page.locator('select option[value="2027"]').waitFor({ state: 'attached' })
   assert.equal(sessionReads, 1)

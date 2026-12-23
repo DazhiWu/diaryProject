@@ -123,11 +123,12 @@ export function useDiaryController() {
         setView('detail')
       }
       if (!hasNext) toast.success('日记保存成功')
-      return true
+      return { success: true } as const
     } catch (error) {
-      const message = error instanceof Error ? error.message : '请重试'
-      toast.error(creating && draft.id ? `正文已保存，照片未提交。请在当前页面重试：${message}` : `保存失败：${message}`)
-      return false
+      const reason = error instanceof Error ? error.message : '请重试'
+      const message = creating && draft.id ? `正文已保存，照片未提交。请在当前页面重试：${reason}` : `保存失败：${reason}`
+      toast.error(message)
+      return { success: false, message } as const
     } finally {
       if (draft.id) void loadCalendarEntries()
     }

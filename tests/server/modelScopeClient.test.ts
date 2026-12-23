@@ -81,6 +81,13 @@ describe('ModelScope retryable request errors', () => {
 
   it.each([
     [{ status: 400 }],
+    [{ status: 400, message: 'Model parameter not found' }],
+    [{ status: 400, message: 'Model does not support this parameter' }],
+    [{ status: 403, message: 'Forbidden' }],
+    [{ status: 403, code: 'invalid_api_key', message: 'Model unavailable' }],
+    [{ status: 403, code: 'insufficient_quota', message: 'Model unavailable' }],
+    [{ status: 401, message: 'Model unavailable' }],
+    [{ status: 422, message: 'Model unavailable' }],
     [{ status: 401 }],
     [{ status: 401, code: 'model_access_denied' }],
     [{ status: 403 }],
@@ -95,6 +102,14 @@ describe('ModelScope retryable request errors', () => {
 
   it.each([
     [{ status: 400, code: 'model_not_found' }],
+    [{ status: 400, code: 'ModelNotAvailable' }],
+    [{ status: 400, message: 'The requested model is currently unavailable.' }],
+    [{ status: 403, message: '该模型已经下线' }],
+    [{ status: 403, error: { type: 'model_permission_denied' } }],
+    [{ status: 400, message: 'The model `vendor/example` does not exist or you do not have access to it.' }],
+    [{ status: 403, message: 'You do not have permission to use this model.' }],
+    [{ status: 400, message: '模型 vendor/example 已停止服务' }],
+    [{ status: 403, message: '您没有权限调用该模型' }],
     [{ status: 403, code: 'MODEL_ACCESS_DENIED' }],
     [{ status: 409, code: 'model_unavailable' }],
     [{ status: 422, code: 'model_not_supported' }],
@@ -131,6 +146,22 @@ describe('ModelScope retryable request errors', () => {
 })
 
 describe('ModelScope ordered fallback', () => {
+  it('advances on model retirement and denied access without logging response text', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const reserveQuota = vi.fn().mockResolvedValue({})
+    const attempt = vi.fn()
+      .mockRejectedValueOnce(OpenAI.APIError.generate(400, { error: { message: '该模型已下架 private detail' } }, '', new Headers()))
+      .mockRejectedValueOnce(OpenAI.APIError.generate(403, { error: { message: 'Access denied for model private detail' } }, '', new Headers()))
+      .mockResolvedValueOnce('ok')
+    await expect(runModelScopeChatFallback(
+      { operation: 'analyze', attempt },
+      { loadModels: async () => ['first', 'second', 'third'], reserveQuota },
+    )).resolves.toBe('ok')
+    expect(attempt.mock.calls.map(([model]) => model)).toEqual(['first', 'second', 'third'])
+    expect(reserveQuota).toHaveBeenCalledTimes(3)
+    expect(JSON.stringify(errors.mock.calls)).not.toContain('private detail')
+  })
+
   it('reserves once per attempted model and returns the first successful result', async () => {
     const consoleInfo = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     const reserveQuota = vi.fn().mockResolvedValue({})

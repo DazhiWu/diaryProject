@@ -13,12 +13,12 @@ import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
 import { ImageIcon, XIcon } from "@/components/icons"
 import { toast } from 'sonner'
-import { discardDiaryUploads, generateDiaryTitle, type DiaryDraft, type DiaryPhoto } from '@/lib/diaryApi'
+import { discardDiaryUploads, importDiaryTitle, type DiaryDraft, type DiaryPhoto } from '@/lib/diaryApi'
 import type { Entry } from "@/hooks/useDiaryController"
 
 type DiaryEntryProps = {
   entry?: Entry
-  onSave: (content: string, subtitle: string, date: Date, images: DiaryPhoto[], draft: DiaryDraft, hasNext?: boolean) => Promise<boolean>
+  onSave: (content: string, subtitle: string, date: Date, images: DiaryPhoto[], draft: DiaryDraft, hasNext?: boolean) => Promise<{ success: true } | { success: false; message: string }>
   onCancel: () => void
 }
 
@@ -37,7 +37,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
   const [source, setSource] = useState<string | null>(null)
   const [progress, setProgress] = useState("")
   const [photosByDate, setPhotosByDate] = useState<Record<string, DiaryPhoto[]>>({})
-  const [pending, setPending] = useState<{ date: string; draft: DiaryDraft; subtitle: string } | null>(null)
+  const [pending, setPending] = useState<{ date: string; draft: DiaryDraft; subtitle: string; usedDate: boolean } | null>(null)
   const activeImport = useRef<AbortController | null>(null)
   useEffect(() => () => activeImport.current?.abort(), [])
 
@@ -80,6 +80,8 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
     setIsSaving(true)
     setProgress("")
     let saved = 0
+    let failure = ""
+    let dateTitles = 0
     try {
       for (const item of items) {
         if (controller.signal.aborted) return
@@ -88,18 +90,20 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
         let current = pending?.date === item.date ? pending : null
         if (!current) {
           setProgress(`${position} · 正在生成标题…`)
-          const { subtitle } = await generateDiaryTitle(item.content, controller.signal, () => {
+          const { subtitle, usedDate } = await importDiaryTitle(item.content, item.date, controller.signal, () => {
             setProgress(`${position} · 请求频繁，等待一分钟后自动重试…`)
           })
-          current = { date: item.date, subtitle, draft: { original: [], attempted: new Set(), uploaded: new Map() } }
+          current = { date: item.date, subtitle, usedDate, draft: { original: [], attempted: new Set(), uploaded: new Map() } }
         }
         if (controller.signal.aborted) return
         setProgress(`${position} · ${photos.length ? `正在保存日记和 ${photos.length} 张照片…` : "正在保存…"}`)
-        const success = await onSave(item.content, current.subtitle, diaryDate(item.date), photos, current.draft, saved + 1 < items.length)
-        if (!success) {
+        const result = await onSave(item.content, current.subtitle, diaryDate(item.date), photos, current.draft, saved + 1 < items.length)
+        if (!result.success) {
+          failure = result.message
           if (current.draft.id) setPending(current)
           break
         }
+        if (current.usedDate) dateTitles++
         setPending(null)
         setPhotosByDate(previous => {
           const remaining = { ...previous }
@@ -109,10 +113,13 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
         saved++
       }
     } catch (error) {
-      if (!controller.signal.aborted) toast.error(error instanceof Error ? error.message : "自动填写失败")
+      failure = error instanceof Error ? error.message : "自动填写失败"
     } finally {
+      if (dateTitles) {
+        toast.warning(`AI 标题生成失败，${dateTitles} 篇日记已用日期作标题保存，可稍后在详情页重新分析。`)
+      }
       if (!controller.signal.aborted && saved < items.length) {
-        setProgress(`已保存 ${saved} 篇，停在 ${items[saved].date}。请检查剩余内容后重试。`)
+        setProgress(`${saved ? `已保存 ${saved} 篇。` : ""}${items[saved].date} · ${failure}`)
         if (saved) setSource(items.slice(saved).map(item =>
           `【致致日记${item.date.replaceAll("-", ".")}】\n${item.content}`
         ).join("\n\n"))
@@ -143,7 +150,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
       setIsSaving(true)
       try {
         const selectedDay = diaryDate(date)
-        const success = await onSave(content, subtitle.trim(), selectedDay, images, draft.current)
+        const { success } = await onSave(content, subtitle.trim(), selectedDay, images, draft.current)
         if (!success && draft.current.id && images.some(image => 'file' in image)) setRetry(true)
         if (success) {
           setContent("")
@@ -160,7 +167,7 @@ export function DiaryEntry({ entry, onSave, onCancel }: DiaryEntryProps) {
   if (source !== null) return (
     <Card className="space-y-4 p-6">
       <label htmlFor="diary-source" className="text-lg font-semibold">自动填写日记</label>
-      <p className="text-sm text-muted-foreground">粘贴一篇或多篇日记，每篇以单独一行【致致日记2026.12.11】开头。系统会去掉开头的前排提醒，逐篇将正文发送给 AI 生成标题，生成后直接保存，已有日记不会被覆盖。</p>
+      <p className="text-sm text-muted-foreground">粘贴一篇或多篇日记，每篇以单独一行【致致日记2026.12.11】开头。系统会去掉开头的前排提醒，逐篇将正文发送给 AI 生成标题，生成失败时用日期作标题直接保存，已有日记不会被覆盖。</p>
       <Textarea id="diary-source" className="min-h-[320px] text-base leading-relaxed"
         placeholder={"【致致日记2026.12.11】\n今天……\n\n【致致日记2026.12.12】\n今天……"}
         disabled={isSaving || !!pending} value={source} onChange={event => {

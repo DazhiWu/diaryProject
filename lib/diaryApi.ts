@@ -107,7 +107,13 @@ async function requestDiaryApi<T>(path: string, init?: RequestInit): Promise<T> 
   const response = await fetch(path, init)
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(body?.error ?? 'Diary request failed')
+    if (response.status === 409 && path === '/api/diaries' && init?.method === 'POST') {
+      throw new Error('该日期已有日记，请在列表中编辑已有记录，或检查输入日期')
+    }
+    if (response.status === 401 || response.status === 403) throw new Error('请检查管理员登录状态和访问权限')
+    if (response.status === 413) throw new Error('提交内容过大，请缩短正文或减小照片后重试')
+    if (response.status >= 500 && (!body?.error || body.error === 'Diary request failed')) throw new Error('日记服务暂时不可用，请稍后重试')
+    throw new Error(body?.error ?? `日记请求失败（HTTP ${response.status}）`)
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
@@ -265,4 +271,15 @@ export async function generateDiaryTitle(content: string, signal: AbortSignal, o
   const body = await response.json() as { subtitle?: string; error?: string }
   if (!response.ok || !body.subtitle?.trim()) throw new Error(body.error ?? '标题生成失败')
   return { subtitle: body.subtitle }
+}
+
+export async function importDiaryTitle(content: string, date: string, signal: AbortSignal, onWait: () => void) {
+  try {
+    const { subtitle } = await generateDiaryTitle(content, signal, onWait)
+    return { subtitle, usedDate: false }
+  } catch (error) {
+    if (signal.aborted) throw error
+    // A failed analysis should never prevent the separate, authorized diary write.
+    return { subtitle: date, usedDate: true }
+  }
 }
