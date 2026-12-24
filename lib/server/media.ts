@@ -17,6 +17,7 @@ class MediaRuntimeError extends Error {
 }
 
 export interface MediaStore {
+  eventPhoto(id: number, index: number): Promise<string | null>
   diaryOwner(path: string): Promise<Owner | null>
   latestDiaryIds(): Promise<number[]>
   yearlyOwner(path: string): Promise<Owner | null>
@@ -43,6 +44,24 @@ function requestedPath(request: Request): string {
 function imageResponse(download: Download): Response {
   if (!download.body) throw new HttpError(404, 'Media not found')
   return new Response(download.body, { headers: { 'Content-Type': download.contentType ?? 'image/webp', 'Cache-Control': 'private, max-age=300' } })
+}
+
+export async function eventMedia(request: Request, store: MediaStore): Promise<Response> {
+  try {
+    const params = new URL(request.url).searchParams
+    const id = Number(params.get('id'))
+    const index = Number(params.get('index') || -1)
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isSafeInteger(index) || index < 0) {
+      throw new HttpError(400, 'Invalid event photo')
+    }
+    const path = await store.eventPhoto(id, index)
+    if (!path) throw new HttpError(404, 'Media not found')
+    parseDiaryImagePath(path)
+    if (!await store.diaryOwner(path)) throw new HttpError(404, 'Media not found')
+    const response = imageResponse(await store.download(DIARY_BUCKET, path, null))
+    response.headers.set('Cache-Control', 'private, no-store')
+    return response
+  } catch (error) { return responseFor(error) }
 }
 
 export async function diaryMedia(request: Request, role: Role, store: MediaStore): Promise<Response> {
@@ -147,6 +166,11 @@ export async function createSupabaseMediaStore(): Promise<MediaStore> {
     return data as Owner | null
   }
   return {
+    async eventPhoto(id, index) {
+      const { data, error } = await supabase.from('important_events').select('photo_paths').eq('id', id).maybeSingle()
+      if (error) throw new MediaRuntimeError('metadata-query', 'Event photo query failed', error.code)
+      return data?.photo_paths?.[index] ?? null
+    },
     diaryOwner: (path) => metadata('diaryContent', 'image_paths', path),
     latestDiaryIds: async () => {
       const { data, error } = await supabase.from('diaryContent').select('id').order('date', { ascending: false }).limit(5)

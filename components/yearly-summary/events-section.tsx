@@ -1,3 +1,5 @@
+import { EventImages } from './event-editor'
+import { eventRanges } from '@/lib/eventDates'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { EditIcon, PlusIcon, Trash2Icon } from '@/components/icons'
@@ -15,13 +17,15 @@ type Props = {
 
 function shortDate(date: string) { const [, month, day] = date.split('-'); return `${month}/${day}` }
 function chineseDate(date: string) { const [, month, day] = date.split('-'); return `${parseInt(month)}月${parseInt(day)}日` }
+function formatDates(event: ImportantEvent, format: (date: string) => string) {
+  return eventRanges(event).map(({ start, end }) => start === end ? format(start) : format(start) + ' 至 ' + format(end)).join('、')
+}
+
 function eventCopy(event: ImportantEvent) {
-  const start = chineseDate(event.startDate)
-  const end = chineseDate(event.endDate)
   const sentences = event.description.split(/[。！？]/)
   const title = sentences.find((sentence) => sentence.trim()) || ''
   const joined = `${sentences.slice(1).filter((sentence) => sentence.trim()).join('。')}。`
-  return { timeRange: start === end ? start : `${start}-${end}`, title, detail: joined === '。' ? '' : joined }
+  return { timeRange: formatDates(event, chineseDate), title, detail: joined === '。' ? '' : joined }
 }
 
 export function EventsSection({ events, isAdmin, viewMode, onViewModeChange, onAdd, onEdit, onDelete }: Props) {
@@ -43,8 +47,9 @@ export function EventsSection({ events, isAdmin, viewMode, onViewModeChange, onA
           {events.map((event) => (
             <div key={event.id} className="flex items-center gap-3 p-3 border rounded-lg">
               <div className="flex-1">
-                <div className="flex gap-2 text-sm text-muted-foreground"><span>{shortDate(event.startDate)}</span><span>至</span><span>{shortDate(event.endDate)}</span></div>
+                <div className="flex gap-2 text-sm text-muted-foreground">{formatDates(event, shortDate)}</div>
                 <div className="text-base font-medium">{event.description}</div>
+                <EventImages urls={event.photoUrls} />
               </div>
               {isAdmin && <div className="flex gap-2">
                 <Button variant="ghost" size="icon" onClick={() => onEdit(event)}><EditIcon className="h-4 w-4" /></Button>
@@ -65,6 +70,7 @@ export function EventsSection({ events, isAdmin, viewMode, onViewModeChange, onA
                   <div className="flex items-center justify-between text-sm text-primary mb-4"><span className="font-semibold">{timeRange}</span><span className="px-3 py-1 bg-primary/10 text-primary text-xs rounded-full">{isRight ? '成就⭐' : '生活❤'}</span></div>
                   <h3 className="text-xl font-bold mb-4 text-foreground">{title}</h3>
                   {detail && <p className="text-sm text-muted-foreground leading-relaxed">{detail}</p>}
+                  <EventImages urls={event.photoUrls} />
                 </div>
               )
               return <div key={event.id} className="flex items-center gap-0">

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   audioMedia,
   diaryMedia,
+  eventMedia,
   diaryMediaUrl,
   jsonbContainsPath,
   streamStorageBody,
@@ -18,6 +19,7 @@ function stream(value: string): ReadableStream<Uint8Array> {
 }
 
 const store: MediaStore = {
+  eventPhoto: async (id, index) => id === 11 && index === 0 ? '2020/20200101_1.webp' : null,
   diaryOwner: async (path) => path === '2020/20200101_1.webp' ? { id: 6 } : null,
   latestDiaryIds: async () => [1, 2, 3, 4, 5],
   yearlyOwner: async (path) => path === 'yearly/1.webp' ? { id: 1 } : null,
@@ -91,4 +93,13 @@ describe('media proxies', () => {
     expect(diaryMediaUrl('2026/20260118_1.webp', '2026-01-18T00:00:00.000Z')).toContain('v=2026-01-18T00%3A00%3A00.000Z')
     expect(yearlyMediaUrl('yearly/1.webp', '2026-01-18T00:00:00.000Z')).toContain('path=yearly%2F1.webp')
   })
+})
+
+it('serves a selected older photo publicly without granting access to other photos', async () => {
+  const url = '/api/media/event?id=11&index='
+  const response = await eventMedia(request(url + '0'), store)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('cache-control')).toContain('no-store')
+  expect((await eventMedia(request(url + '1&path=2020/20200101_1.webp'), store)).status).toBe(404)
+  expect((await eventMedia(request(url + '0'), { ...store, diaryOwner: async () => null })).status).toBe(404)
 })

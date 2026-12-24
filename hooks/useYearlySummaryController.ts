@@ -22,7 +22,7 @@ import {
 
 export type OpinionForm = { id: string | number; content: string; analysis: string }
 export type AnalysisForm = { title: string; content: string; opinions: OpinionForm[] }
-export type EventForm = { startDate: string; endDate: string; description: string }
+export type EventForm = { dates: string[]; photoPaths: string[]; description: string }
 
 function emptySummary(year: string): YearlySummary {
   return { year, importantEvents: [], aiAnalyses: [], investmentImages: [] }
@@ -44,9 +44,10 @@ export function useYearlySummaryController(year: string) {
 
   async function saveEvent(editing: ImportantEvent | null, form: EventForm) {
     try {
+      const value = { ...form, startDate: form.dates[0], endDate: form.dates[form.dates.length - 1] }
       const saved = editing
-        ? await updateImportantEvent(Number(editing.id), form, year)
-        : await addImportantEvent(year, form)
+        ? await updateImportantEvent(Number(editing.id), value, year)
+        : await addImportantEvent(year, value)
       setSummary((current) => ({ ...current, importantEvents: editing ? current.importantEvents.map((event) => event.id === editing.id ? saved : event) : [...current.importantEvents, saved] }))
       toast.success('保存重要事件成功')
       return true

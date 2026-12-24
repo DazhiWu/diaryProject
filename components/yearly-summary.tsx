@@ -10,6 +10,7 @@ import { AnalysisSection } from './yearly-summary/analysis-section'
 import { EditorDialogs } from './yearly-summary/editor-dialogs'
 import { EventsSection } from './yearly-summary/events-section'
 import { GallerySection } from './yearly-summary/gallery-section'
+import { expandRanges } from '@/lib/eventDates'
 import { diaryYears } from '@/lib/diaryDate'
 
 const EMPTY_ANALYSIS_FORM: AnalysisForm = { title: '', content: '', opinions: [{ id: '', content: '', analysis: '' }] }
@@ -27,7 +28,7 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [isAnalysisDialogOpen, setIsAnalysisDialogOpen] = useState(false)
   const [editingEvent, setEditingEvent] = useState<ImportantEvent | null>(null)
   const [editingAnalysis, setEditingAnalysis] = useState<AIAnalysisSection | null>(null)
-  const [eventForm, setEventForm] = useState<EventForm>({ startDate: '', endDate: '', description: '' })
+  const [eventForm, setEventForm] = useState<EventForm>({ dates: [], photoPaths: [], description: '' })
   const [analysisForm, setAnalysisForm] = useState<AnalysisForm>(EMPTY_ANALYSIS_FORM)
 
   useEffect(() => {
@@ -37,16 +38,16 @@ const YearlySummary: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   }, [selectedYear, summary.aiAnalyses, useLegacyAnalysisLayout])
 
   const openNewEvent = () => {
-    const initialDate = `${selectedYear}-01-01`
     setEditingEvent(null)
-    setEventForm({ startDate: initialDate, endDate: initialDate, description: '' })
+    setEventForm({ dates: [], photoPaths: [], description: '' })
     setIsEventDialogOpen(true)
   }
 
   const openEvent = (event: ImportantEvent) => {
     const currentYearDate = (date: string) => { const [, month, day] = date.split('-'); return `${selectedYear}-${month}-${day}` }
     setEditingEvent(event)
-    setEventForm({ startDate: currentYearDate(event.startDate), endDate: currentYearDate(event.endDate), description: event.description })
+    const dates = event.dates ?? expandRanges([{ start: currentYearDate(event.startDate), end: currentYearDate(event.endDate) }])
+    setEventForm({ dates, photoPaths: event.photoPaths ?? [], description: event.description })
     setIsEventDialogOpen(true)
   }
 

@@ -289,7 +289,7 @@ export function DiaryDetail({ entry, onBack, onDelete, onEdit, onUpdateEntry, pr
                 <h1 className="text-2xl font-semibold text-foreground tracking-tight leading-tight">{entry.subtitle}</h1>
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                   <p>
-                    {entry.date.getFullYear()}年{String(entry.date.getMonth() + 1).padStart(2, '0')}月{String(entry.date.getDate()).padStart(2, '0')}日
+                    {entry.date.getFullYear()}年{String(entry.date.getMonth() + 1).padStart(2, '0')}月{String(entry.date.getDate()).padStart(2, '0')}日 星期{'日一二三四五六'[entry.date.getDay()]}
                   </p>
                   {entry.modifiedAt && (
                       <p className="text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { EventEditor } from './event-editor'
 import type { Dispatch, SetStateAction } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -30,14 +31,9 @@ export function EditorDialogs({ year, eventOpen, analysisOpen, editingEvent, edi
   const updateOpinion = (index: number, field: 'content' | 'analysis', value: string) => setAnalysisForm((current) => ({ ...current, opinions: current.opinions.map((opinion, itemIndex) => itemIndex === index ? { ...opinion, [field]: value } : opinion) }))
 
   return <>
-    <Dialog open={eventOpen} onOpenChange={setEventOpen}><DialogContent>
+    <Dialog open={eventOpen} onOpenChange={setEventOpen}><DialogContent className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader><DialogTitle>{editingEvent ? '编辑重要事件' : '添加重要事件'}</DialogTitle><DialogDescription>{editingEvent ? '修改重要事件信息' : '记录本年度的重要事件'}</DialogDescription></DialogHeader>
-      <div className="space-y-4 py-4">
-        <div className="space-y-2"><Label htmlFor="startDate">起始日期</Label><Input id="startDate" type="date" value={eventForm.startDate} onChange={(event) => setEventForm({ ...eventForm, startDate: event.target.value })} min={`${year}-01-01`} max={`${year}-12-31`} /></div>
-        <div className="space-y-2"><Label htmlFor="endDate">结束日期</Label><Input id="endDate" type="date" value={eventForm.endDate} onChange={(event) => setEventForm({ ...eventForm, endDate: event.target.value })} min={`${year}-01-01`} max={`${year}-12-31`} /></div>
-        <div className="space-y-2"><Label htmlFor="description">事件简介</Label><Textarea id="description" value={eventForm.description} onChange={(event) => setEventForm({ ...eventForm, description: event.target.value })} rows={2} maxLength={20000} /></div>
-      </div>
-      <DialogFooter><Button variant="outline" onClick={() => setEventOpen(false)}>取消</Button><Button onClick={onSaveEvent}>保存</Button></DialogFooter>
+      <EventEditor year={year} form={eventForm} setForm={setEventForm} close={() => setEventOpen(false)} save={onSaveEvent} />
     </DialogContent></Dialog>
 
     <Dialog open={analysisOpen} onOpenChange={setAnalysisOpen}><DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

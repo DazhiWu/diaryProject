@@ -196,6 +196,10 @@ Check service-role execution and browser-role denial. Coordinate the Worker rele
 2. Verify matching paths and content before deploying the Worker that uses `Diary_Images`. Keep the diary metadata in place because it stores relative paths.
 3. Verify the diary media proxy and administrator photo picker on the new Worker. Reconcile any writes that arrived during the cutover before removing the verified duplicate source objects and then deleting the empty legacy bucket. A Worker from before this cutover expects the legacy bucket.
 
+### Important event dates and photos
+
+Apply [the additive event migration](../supabase/migrations/20261224114658_event_dates_photos.sql) before deploying the updated editor. Verify an old event, a selection with a gap and guest access to selected images without exposing source paths. The yearly JSON limit is 384 KiB to accommodate a full year of diary photo references.
+
 ### Yearly photo management rollout
 
 Apply `20261210134624_yearly_photo_provenance.sql` before deploying the yearly photo management Worker. The additive migration introduces optional provenance, date, and retry fields without changing stored image paths or bucket permissions.

@@ -29,7 +29,7 @@ export const REQUEST_LIMITS = {
   healthJson: 16 * KiB,
   imageForm: FIELD_LIMITS.diaryImageBytes + 128 * KiB,
   modelJson: 256 * KiB,
-  yearlyJson: 128 * KiB,
+  yearlyJson: 384 * KiB,
 } as const
 
 function declaredLength(request: Request): number | undefined {
