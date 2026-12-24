@@ -2,11 +2,10 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { EventForm } from '@/hooks/useYearlySummaryController'
-import { eventRanges, expandRanges } from '@/lib/eventDates'
+import { formatEventDates, parseEventDates } from '@/lib/eventDates'
 import { fetchEventPhotos } from '@/lib/yearlySummaryApi'
 
 export function EventImages({ urls }: { urls?: string[] }) {
@@ -29,25 +28,17 @@ type Props = {
 }
 
 export function EventEditor({ year, form, setForm, close, save }: Props) {
-  const [ranges, setRanges] = useState(() => eventRanges({ dates: form.dates, startDate: '', endDate: '' })
-    .map(({ start, end }) => ({ start, end: start === end ? '' : end })))
-  const [confirmed, setConfirmed] = useState(!!form.dates.length)
+  const [dateText, setDateText] = useState(() => formatEventDates(form.dates))
+  const { dates, error: dateError } = parseEventDates(year, dateText)
+  const confirmed = dates.length > 0 && dates.length === form.dates.length && dates.every((date, i) => date === form.dates[i])
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(false)
   const [photos, setPhotos] = useState<string[]>([])
   const [picked, setPicked] = useState<string[]>([])
-  const valid = ranges.every(({ start, end }) => start.startsWith(year + '-') && (!end || (end.startsWith(year + '-') && end >= start)))
-
-  function change(next: typeof ranges) {
-    setRanges(next)
-    setConfirmed(false)
-    setError(false)
-  }
 
   async function confirm() {
-    const dates = expandRanges(ranges)
     setLoading(true)
     setError(false)
     try {
@@ -57,7 +48,6 @@ export function EventEditor({ year, form, setForm, close, save }: Props) {
       const selected = new Set(form.photoPaths)
       const photoPaths = available.filter(path => selected.has(path))
       setForm(current => ({ ...current, dates, photoPaths }))
-      setConfirmed(true)
       setPicked(photoPaths)
       setPhotos(available)
     } catch {
@@ -69,22 +59,16 @@ export function EventEditor({ year, form, setForm, close, save }: Props) {
 
   return <>
     <fieldset className="min-w-0 space-y-3" disabled={loading}>
-      <legend className="text-sm font-medium">事件日期</legend>
-      <p className="text-xs text-muted-foreground">单日只填开始日期。可添加多段日期，结束日期包含当天。</p>
-      {ranges.map((range, index) => <div key={index} className="flex flex-wrap items-center gap-2">
-        {(['start', 'end'] as const).map(field => <label key={field} className="min-w-0 flex-1 basis-32 text-xs">
-          {field === 'start' ? '开始' : '结束（可选）'}
-          <Input type="date" min={field === 'end' && range.start ? range.start : year + '-01-01'} max={year + '-12-31'} value={range[field]}
-            onChange={e => change(ranges.map((item, i) => i === index ? { ...item, [field]: e.target.value } : item))} />
-        </label>)}
-        {ranges.length > 1 && <Button variant="ghost" size="sm" onClick={() => change(ranges.filter((_, i) => i !== index))}>移除</Button>}
-      </div>)}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" onClick={() => change([...ranges, { start: '', end: '' }])}>＋ 添加日期</Button>
-        <Button size="sm" disabled={!valid} onClick={confirm}>{loading ? '查找图片中…' : confirmed ? '重新选图' : '确认日期'}</Button>
-      </div>
+      <Label htmlFor="event-dates">事件日期（{year} 年）</Label>
+      <Textarea id="event-dates" rows={2} maxLength={4096} value={dateText} placeholder="1.1 1.2 1.5-1.7"
+        aria-invalid={!!dateError} aria-describedby="event-date-help event-date-result"
+        onChange={e => { setDateText(e.target.value); setError(false) }} />
+      <p id="event-date-help" className="text-xs text-muted-foreground">只填月.日，用空格或逗号分隔。连续日期用短横线连接，如 4.5-6.1。</p>
+      <p id="event-date-result" aria-live="polite" className={dateError ? 'break-all text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+        {dateError || (dates.length > 0 && `${confirmed ? '已确认' : '已识别'} ${dates.length} 天 · ${formatEventDates(dates)}`)}
+      </p>
+      <Button size="sm" disabled={!dates.length || loading} onClick={confirm}>{loading ? '查找图片中…' : confirmed ? '重新选图' : '确认日期'}</Button>
       {error && <p role="alert">图片加载失败，请重新确认日期。</p>}
-      {confirmed && <p className="text-sm text-muted-foreground">已确认 {form.dates.length} 天</p>}
       {confirmed && <EventImages urls={form.photoPaths.map(photoUrl)} />}
     </fieldset>
     <Label htmlFor="description">事件简介</Label>
